@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased (phase 2: fix suggestions)
+
+- **Fix suggestions.** Each test graded below strong gets up to two changes to make, built from what the
+  baseline run saw. A suggestion never changes a grade. Shown in the terminal (`fix:`), in the HTML report and
+  in `report.json` (`results[].suggestions`). There are three kinds:
+  - **Check the value:** a `toBeVisible()` whose element showed a response value becomes `toContainText(value)`
+    on the same locator, shown as the source line before and after.
+  - **Check the save:** a test that stayed green when its own write failed gets a `waitForResponse` and an
+    `ok()` check.
+  - **Add a check:** a response value the page showed in an element with a test id or id, which no assertion
+    checks, gets a `toHaveText` or `toContainText` line.
+- **More baseline recording, baseline only:**
+  - the locator and call site of each passing locator assertion;
+  - up to 300 short texts the page shows when a test body ends, each with a stable locator where there is one.
+- **Write-gated tests:** these get the line they stopped on rewritten:
+  - a timed-out `waitFor` becomes an `expect`;
+  - a `waitForResponse` that only matches success gets an explicit `ok()` check;
+  - a plain `Error` from a helper is pointed at.
+
+  Fault runs record `errorAt` and `errorFrames` for this.
+- **Page variable:** snippets use the test's own page expression (`pageManager.page`, `tasksPage.page`).
+- **Save responses:** these are recorded apart from read shapes, so the row a save created can be suggested.
+- **More locators:** form fields by label or placeholder (`toHaveValue`), and containers by role.
+- **New example:** `examples/cart-fixed` is the cart example with every suggestion applied. The e2e run checks
+  that each suggested line appears there exactly as printed and that all of its tests come out strong.
+
 ## 0.1.0-alpha.42
 
 - README rewritten in plainer language. Same content; no code change.

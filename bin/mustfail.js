@@ -6,6 +6,7 @@ const { spawn, spawnSync } = require('child_process');
 const { buildPlan } = require('../lib/plan');
 const { grade } = require('../lib/grade');
 const { printConsole, writeHtml } = require('../lib/report');
+const { suggest } = require('../lib/suggest');
 const { retryPlan, mergeRetry } = require('../lib/lost');
 const { GRADES } = require('../lib/report');
 const { confirmPlan, mergeConfirm } = require('../lib/confirm');
@@ -472,6 +473,9 @@ async function main() {
       if (merged.differed) console.log(`   ${merged.differed} of them came out differently the second time; the weaker result is counted (see the notes).`);
     }
     for (const r of graded.results) delete r.decidedBy;
+    // Phase 2: what to change in each test graded below strong. Reads the baseline only; grades stay as they are.
+    try { suggest(graded, plan, (faults && faults.rootDir) || process.cwd()); } catch (e) { console.log(`   Could not build fix suggestions: ${e.message}`); }
+    for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; }
     const since = compare(previous, graded);
     if (since) graded.since = since;
     const meta = { when: new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', playwright: playwrightVersion,
