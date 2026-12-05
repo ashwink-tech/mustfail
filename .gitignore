@@ -10,3 +10,4 @@ examples/cart-fixed/*
 !examples/cart-fixed/tests/
 examples/cart-fixed/tests/*
 !examples/cart-fixed/tests/cart.spec.ts
+examples/cart-autofix/
