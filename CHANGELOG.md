@@ -31,6 +31,10 @@
   - The e2e step `cart-autofix` runs it on a fresh copy of cart, and all 7 tests must come out strong.
 - **More suggestions:** a checkbox test whose save failed unnoticed gets a reload check. A test that passes on
   an empty list gets `not.toHaveCount(0)`. Table cells without a handle are found through their row.
+- **`mustfail upload`:** sends the last run's grades to a mustfail cloud dashboard (`--server`, `--key`, or
+  `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`). It sends only test names, files, grades, reasons, notes, the kinds of
+  fix suggestions, and the git branch and commit. It never sends response samples or suggestion code. Off unless
+  called.
 - **New example:** `examples/cart-fixed` is the cart example with every suggestion applied. The e2e run checks
   that each suggested line appears there exactly as printed and that all of its tests come out strong.
 

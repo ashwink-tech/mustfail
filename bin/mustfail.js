@@ -18,6 +18,10 @@ const HELP = `mustfail: find Playwright tests that stay green when the app is br
 Usage:
   npx mustfail run [options] [-- <extra playwright test args>]
   npx mustfail fix [--dry-run] [-o <dir>]   Apply the last run's fix suggestions that need no judgment
+  npx mustfail upload --server <url> --key <key> [--project <name>] [-o <dir>]
+                                            Send the last run's grades to a mustfail cloud dashboard
+                                            (names, grades, reasons, git branch and commit; never
+                                            response samples). Also MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY.
 
 Options:
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
@@ -71,6 +75,9 @@ function parseArgs(argv) {
     }
     else if (a === '--yes' || a === '-y') opts.yes = true;
     else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--server') opts.server = value(++i, a);
+    else if (a === '--key') opts.key = value(++i, a);
+    else if (a === '--project') opts.project = value(++i, a);
     else if (a === '-h' || a === '--help') opts.cmd = 'help';
     else fail(`Unknown option: ${a}\n\n${HELP}`);
   }
@@ -349,11 +356,24 @@ function runFix(opts) {
   if (!opts.dryRun && files.length) console.log('\nRun `npx mustfail run` again to see the new grades. Review the changes with `git diff` first.');
 }
 
+// `mustfail upload`: send the last report's grades to a mustfail cloud server.
+async function runUpload(opts) {
+  const { upload } = require('../lib/upload');
+  const reportFile = path.resolve(opts.out, 'report.json');
+  let report;
+  try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
+  try {
+    const r = await upload({ report, server: opts.server || process.env.MUSTFAIL_SERVER, key: opts.key || process.env.MUSTFAIL_UPLOAD_KEY, project: opts.project });
+    console.log(`Uploaded ${r.sent.report.results.length} tests to ${r.sent.project}${r.sent.git.branch ? ` (${r.sent.git.branch})` : ''}.${r.url ? ` ${r.url}` : ''}`);
+  } catch (e) { fail(e.message); }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.cmd || opts.cmd === 'help') { console.log(HELP); return; }
   if (opts.cmd === 'version') { console.log(require('../package.json').version); return; }
   if (opts.cmd === 'fix') return runFix(opts);
+  if (opts.cmd === 'upload') return runUpload(opts);
   if (opts.cmd !== 'run') fail(`Unknown command: ${opts.cmd}\n\n${HELP}`);
 
   const configPath = findConfig(opts.config);
