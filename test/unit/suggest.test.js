@@ -84,8 +84,10 @@ test('fixInputs: elements without a stable handle are never suggested', () => {
 test('rewriteLine: same locator, value matcher, options kept', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-suggest-'));
   fs.writeFileSync(path.join(dir, 'a.spec.ts'), "x\n  await expect(row).toBeVisible({ timeout: 5000 });\n  await expect(a).toBeVisible(); await expect(b).toBeVisible();\n");
-  assert.deepEqual(rewriteLine('a.spec.ts:2', 'toBeVisible', 'toContainText', "O'Brien", dir),
+  const rw = rewriteLine('a.spec.ts:2', 'toBeVisible', 'toContainText', "O'Brien", dir);
+  assert.deepEqual({ before: rw.before, after: rw.after },
     { before: 'await expect(row).toBeVisible({ timeout: 5000 });', after: "await expect(row).toContainText('O\\'Brien', { timeout: 5000 });" });
+  assert.deepEqual(rw.edits, [{ op: 'replace', at: 'a.spec.ts:2', before: '  await expect(row).toBeVisible({ timeout: 5000 });', after: "  await expect(row).toContainText('O\\'Brien', { timeout: 5000 });" }]);
   assert.equal(rewriteLine('a.spec.ts:3', 'toBeVisible', 'toHaveText', 'x', dir), null, 'two matchers on one line: ambiguous');
   assert.equal(rewriteLine('missing.ts:1', 'toBeVisible', 'toHaveText', 'x', dir), null);
 });

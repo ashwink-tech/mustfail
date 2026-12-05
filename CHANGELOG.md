@@ -23,6 +23,14 @@
 - **Page variable:** snippets use the test's own page expression (`pageManager.page`, `tasksPage.page`).
 - **Save responses:** these are recorded apart from read shapes, so the row a save created can be suggested.
 - **More locators:** form fields by label or placeholder (`toHaveValue`), and containers by role.
+- **`mustfail fix`:** applies the last run's suggestions that need no judgment (`--dry-run` to preview).
+  - Lines are rewritten in place only if they still read as they did during the run, and each suggestion is
+    applied whole or not at all.
+  - Checks are added at the end of the test.
+  - Anything else, like where a save starts, is listed for you.
+  - The e2e step `cart-autofix` runs it on a fresh copy of cart, and all 7 tests must come out strong.
+- **More suggestions:** a checkbox test whose save failed unnoticed gets a reload check. A test that passes on
+  an empty list gets `not.toHaveCount(0)`. Table cells without a handle are found through their row.
 - **New example:** `examples/cart-fixed` is the cart example with every suggestion applied. The e2e run checks
   that each suggested line appears there exactly as printed and that all of its tests come out strong.
 
