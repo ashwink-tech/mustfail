@@ -353,3 +353,58 @@ test('stopFix: a multi-line predicate with ok() on its own line (Commotion armPe
   assert.equal(f.code.split('\n')[0], "names.some((name) => (resp.request().postData() ?? '').includes(name)),");
   assert.equal(f.code.split('\n').pop(), 'expect(resp.ok()).toBe(true);');
 });
+
+// ---- checkbox persistence, count checks, row handles ----
+const tasksList = () => endpoint('GET', '/api/tasks', { body: { tasks: [{ title: 'Write report', done: false }, { title: 'Review PR', done: true }, { title: 'Plan sprint', done: false }] } });
+
+test('fixInputs: a repeated test id whose rows show a response list is a data list', () => {
+  const eps = [tasksList()];
+  const shown = [{ list: true, loc: "getByTestId('task-row')", v: 'task-row', n: 3, rows: ['Write report\thigh\tOpen', 'Review PR\tlow\tDone', 'Plan sprint\tmedium\tOpen'] },
+    { list: true, loc: "getByTestId('nav-item')", v: 'nav-item', n: 4, rows: ['Home', 'Tasks', 'Settings', 'Help'] }];
+  const f = fixInputs(eps, [], shown, usage(eps));
+  assert.deepEqual(f.lists, [{ loc: "getByTestId('task-row')", n: 3, endpoint: eps[0].key, path: ['tasks'] }]);
+});
+
+test('suggest: a test that can pass on an empty list gets a count check, unless it counts already', () => {
+  const fixes = { lists: [{ loc: "getByTestId('task-row')", n: 3, endpoint: 'GET http://app.test/api/tasks', path: ['tasks'] }] };
+  const p = plan(fixes, [{ op: 'blackout' }, { op: 'empty-list', endpoint: 'GET http://app.test/api/tasks', path: ['tasks'] }]);
+  p.info[KEY].mainList = { endpoint: 'GET http://app.test/api/tasks', path: ['tasks'] };
+  const r0 = result('unproven'); suggest({ results: [r0] }, p, '');
+  assert.equal(r0.suggestions, undefined, 'an empty-list run was planned, but it failed the test');
+  const r = result('unproven', { emptyListSurvived: true }); suggest({ results: [r] }, p, '');
+  assert.equal(r.suggestions[0].code, "await expect(page.getByTestId('task-row')).not.toHaveCount(0);");
+  assert.match(r.suggestions[0].why, /showed 3 rows of `tasks` in GET \/api\/tasks/);
+  p.info[KEY].expects = ['toHaveCount'];
+  const r2 = result('unproven', { emptyListSurvived: true }); suggest({ results: [r2] }, p, '');
+  assert.equal(r2.suggestions, undefined);
+});
+
+test('suggest: a checkbox test whose save failed unnoticed reloads and checks again', () => {
+  const dir = tmpSuite({ 't.spec.ts': [
+    "test('toggle done', async ({ tasksPage }) => {",
+    "  const box = tasksPage.rows.filter({ hasText: 'Plan sprint' }).getByRole('checkbox');",
+    '  await box.check();',
+    '  await expect(box).toBeChecked();',
+    '});', ''].join('\n') });
+  const r = { ...result('weak', { ownWriteSurvived: 'PATCH http://app.test/api/tasks/:id' }), file: 't.spec.ts', line: 1 };
+  const p = plan({ states: [{ at: 't.spec.ts:4', m: 'toBeChecked' }] }); p.info[KEY].expects = ['toBeChecked'];
+  suggest({ results: [r] }, p, dir);
+  assert.equal(r.suggestions[0].kind, 'check-persists');
+  assert.equal(r.suggestions[0].code, 'await tasksPage.page.reload();\nawait expect(box).toBeChecked();');
+  assert.equal(r.suggestions[1].kind, 'check-write');
+});
+
+test('suggest: a browser-only checkbox test (no save) gets no persistence check', () => {
+  const r = result('unproven');
+  const p = plan({ states: [{ at: 'a.spec.ts:4', m: 'toBeChecked' }] }); p.info[KEY].expects = ['toBeChecked'];
+  suggest({ results: [r] }, p, '');
+  assert.equal(r.suggestions, undefined);
+});
+
+test('fixInputs: a value shown in a row is found through the row, never by itself', () => {
+  const eps = [tasksList()];
+  const shown = [{ t: 'Write report', loc: "getByRole('row').filter({ hasText: 'high' })", self: false },
+    { t: 'Plan sprint', loc: "getByRole('row').filter({ hasText: 'Plan sprint' })", self: false }];
+  const f = fixInputs(eps, [], shown, usage(eps));
+  assert.deepEqual(f.shown.map(s => [s.loc, s.value]), [["getByRole('row').filter({ hasText: 'high' })", 'Write report']]);
+});
