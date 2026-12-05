@@ -129,6 +129,27 @@ run again.
 - **Toggle helper:** the 2 toggle tests are waiting on the owner's decision about the shared toggle helper.
 - **No stable handle:** on the evals page, 32 of 35 texts had no test id, id or role container.
 
+## Added overnight (6 Dec)
+
+- **`mustfail fix`:** applies the suggestions that need no judgment, and lists the rest.
+  - **Rules:** a line changes only if it still reads as it did during the run; a suggestion applies whole or
+    not at all; a shared helper line changes once; a second run adds nothing.
+  - **Check:** the `cart-autofix` e2e step rebuilds cart, runs `mustfail fix`, and expects all 7 tests strong
+    (they are).
+- **Checkbox tests:** a test whose only checks are checkbox state, and whose own save failed unnoticed, gets
+  "reload, then check the state again". A browser-only checkbox (no save) gets nothing.
+- **Count checks:** when emptying the page's data list left a test green, it gets `not.toHaveCount(0)` on the
+  list's repeated test id. The suggestion says plainly that this catches an empty list only. On tasks, applying
+  only that check moved two tests up one grade: from decorative and from no data check, both to unproven.
+- **Rows:** a table cell without a handle is found through its row, named by its first cell:
+  `getByRole('row').filter({ hasText: 'Audience Id' })`. The row's name itself gets no row handle. Checked in a
+  browser on role=grid and table markup.
+- **Measuring:** text that still has no handle keeps a short tag and role trail in the baseline, so the next
+  real run shows which markup goes unnamed.
+
+Blocked: the Commotion runs on 6 Dec (57, 58) stopped at login. UAT answered "User credentials have expired"
+for the suite's test user. The row locators and the no-handle trail are not measured on Commotion yet.
+
 ## Out of scope for phase 2
 
 - Rewriting test files automatically. mustfail prints the change and you apply it. A `--fix` flag can come once
