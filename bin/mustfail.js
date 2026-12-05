@@ -475,7 +475,7 @@ async function main() {
     for (const r of graded.results) delete r.decidedBy;
     // Phase 2: what to change in each test graded below strong. Reads the baseline only; grades stay as they are.
     try { suggest(graded, plan, (faults && faults.rootDir) || process.cwd()); } catch (e) { console.log(`   Could not build fix suggestions: ${e.message}`); }
-    for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; }
+    for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; delete r.emptyListSurvived; }
     const since = compare(previous, graded);
     if (since) graded.since = since;
     const meta = { when: new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', playwright: playwrightVersion,
