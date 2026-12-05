@@ -51,6 +51,28 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 | **Unproven** | Needs the data (fails when it's gone), but no assertion mustfail can read ties to its values, and changing them didn't make it fail |
 | **Not measurable** | Fails or flakes without faults, is marked `test.fail()` (a known open bug), makes no API calls in the browser, checks data it mocks itself, mocks a 4xx/5xx itself, or its key fault runs broke in setup for a reason the fault can't explain (see below) |
 
+## Fix suggestions
+
+Each test graded below strong comes with up to two changes, built from what the page actually showed:
+
+```
+DECORATIVE: Stays green when the app is broken
+  cart.spec.ts:2  cart page loads
+      Stayed green with every API call failing (3 calls failed).
+      fix: The page showed '42.00' (total in GET /api/cart) and no assertion checks it.
+        await expect(page.locator('#total')).toHaveText('42.00');
+UNPROVEN: Notices an outage; nothing more could be tested
+  cart.spec.ts:6  shows cart items
+      fix: cart.spec.ts:8 only checks that the element is there. It showed 'Beans', which is items[*].name in GET /api/cart. Check the value instead.
+        - await expect(page.getByRole('listitem').first()).toBeVisible();
+        + await expect(page.getByRole('listitem').first()).toContainText('Beans');
+```
+
+Paste the change and run mustfail again to see whether the test is now strong. Suggestions never change a grade.
+They name an element only when it has a test id or an id. The "check the save" snippet uses `page`, so
+change it to your page object's page where needed. `examples/cart-fixed` is the cart example with every
+suggestion applied, and all of its tests come out strong.
+
 ## How it works
 
 1. **Baseline.** mustfail runs your suite twice with no faults. It records each test's API calls, the shape of every JSON response per endpoint (so it sees a list the app fetches again after the test creates a row), and the text each passing assertion checked. It leaves out tests that fail or flip between the two runs.

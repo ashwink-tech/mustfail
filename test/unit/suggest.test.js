@@ -1,0 +1,355 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs'), os = require('os'), path = require('path');
+const { fixInputs, suggest, _internal: { shownForm, rewriteLine, urlStem } } = require('../../lib/suggest');
+const { endpoint } = require('./helpers');
+
+const cart = () => endpoint('GET', '/api/cart', { body: { items: [{ name: 'Beans', qty: 2 }, { name: 'Filter', qty: 1 }], total: 42 } });
+const user = () => endpoint('GET', '/api/user', { body: { name: 'Asha' } });
+const usage = eps => new Map(eps.map(e => [e.key, 1]));
+
+test('shownForm: the value as the page shows it', () => {
+  assert.equal(shownForm(42, '42.00'), '42.00');
+  assert.equal(shownForm(42, 'Total 42'), '42');
+  assert.equal(shownForm(19.5, '$19.50'), '19.50');
+  assert.equal(shownForm('Beans', 'Beans x2'), 'Beans');
+  assert.equal(shownForm(2, 'Beans x2'), null, 'small whole numbers match by accident');
+  assert.equal(shownForm('Bea', 'Beans'), null, 'short strings are too common');
+  assert.equal(shownForm(1234, 'id 61234'), null, 'a digit run inside another number');
+});
+
+test('fixInputs: upgrades a visibility check whose element shows a response value', () => {
+  const eps = [cart()];
+  const asserted = [{ t: 'Beans x2', m: 'toBeVisible', loc: "getByRole('listitem').first()", at: 'cart.spec.ts:8' }];
+  const f = fixInputs(eps, asserted, [], usage(eps));
+  assert.deepEqual(f.upgrades, [{ at: 'cart.spec.ts:8', loc: "getByRole('listitem').first()", from: 'toBeVisible', to: 'toContainText',
+    value: 'Beans', endpoint: eps[0].key, path: ['items', '*', 'name'] }]);
+});
+
+test('fixInputs: an exact match keeps toHaveText', () => {
+  const eps = [cart()];
+  const f = fixInputs(eps, [{ t: '42.00', m: 'toBeVisible', loc: "locator('#total')", at: 'a.spec.ts:3' }], [], usage(eps));
+  assert.equal(f.upgrades[0].to, 'toHaveText');
+  assert.equal(f.upgrades[0].value, '42.00');
+});
+
+test('fixInputs: no upgrade without a locator or call site (older Playwright)', () => {
+  const eps = [cart()];
+  assert.equal(fixInputs(eps, [{ t: 'Beans x2', m: 'toBeVisible' }], [], usage(eps)), null);
+});
+
+test('fixInputs: page values are the test data, never the signed-in user', () => {
+  const eps = [user(), cart()];
+  const shown = [{ t: 'Hi Asha', loc: "locator('#user')", self: true }, { t: 'Beans x2', loc: "locator('#items')", self: false },
+    { t: '42.00', loc: "locator('#total')", self: true }];
+  const f = fixInputs(eps, [], shown, usage(eps));
+  assert.deepEqual(f.shown.map(s => [s.loc, s.to, s.value]), [
+    ["locator('#items')", 'toContainText', 'Beans'],
+    ["locator('#total')", 'toHaveText', '42.00']]);
+});
+
+test('fixInputs: values already checked by a value matcher are left out', () => {
+  const eps = [cart()];
+  const shown = [{ t: '42.00', loc: "locator('#total')", self: true }];
+  assert.equal(fixInputs(eps, [{ t: '42.00', m: 'toHaveText' }], shown, usage(eps)), null);
+});
+
+test('fixInputs: usage ranks endpoints but never hides test data', () => {
+  const eps = [cart()];
+  const f = fixInputs(eps, [], [{ t: '42.00', loc: "locator('#total')", self: true }], new Map([[eps[0].key, 40]]));
+  assert.equal(f.shown[0].value, '42.00');
+});
+
+test('fixInputs: the row the test just added comes first', () => {
+  const eps = [endpoint('GET', '/api/tasks', { body: [{ tasks: [{ title: 'Write report' }] }, { tasks: [{ title: 'Write report' }, { title: 'Gated task' }] }], late: ['Gated task'] })];
+  eps[0].shape = require('../../lib/shared').shapeOf({ tasks: [{ title: 'Write report' }, { title: 'Gated task' }] });
+  eps[0].shape.leaves.find(l => l.value === 'Gated task').late = true;
+  const shown = [{ t: 'Write report', loc: "locator('#rows')", self: false }, { t: 'Gated task', loc: "locator('#rows')", self: false }];
+  assert.equal(fixInputs(eps, [], shown, usage(eps)).shown[0].value, 'Gated task');
+});
+
+test('suggest: no page values for a test that only checks checkbox state', () => {
+  const g = { results: [result('unproven')] };
+  const p = plan({ shown: [shownFix] }); p.info[KEY].expects = ['toBeChecked', 'not.toBeChecked'];
+  suggest(g, p, '');
+  assert.equal(g.results[0].suggestions, undefined);
+});
+
+test('fixInputs: elements without a stable handle are never suggested', () => {
+  const eps = [cart()];
+  assert.equal(fixInputs(eps, [], [{ t: '42.00' }], usage(eps)), null);
+});
+
+test('rewriteLine: same locator, value matcher, options kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-suggest-'));
+  fs.writeFileSync(path.join(dir, 'a.spec.ts'), "x\n  await expect(row).toBeVisible({ timeout: 5000 });\n  await expect(a).toBeVisible(); await expect(b).toBeVisible();\n");
+  assert.deepEqual(rewriteLine('a.spec.ts:2', 'toBeVisible', 'toContainText', "O'Brien", dir),
+    { before: 'await expect(row).toBeVisible({ timeout: 5000 });', after: "await expect(row).toContainText('O\\'Brien', { timeout: 5000 });" });
+  assert.equal(rewriteLine('a.spec.ts:3', 'toBeVisible', 'toHaveText', 'x', dir), null, 'two matchers on one line: ambiguous');
+  assert.equal(rewriteLine('missing.ts:1', 'toBeVisible', 'toHaveText', 'x', dir), null);
+});
+
+test('urlStem: the path up to the first id', () => {
+  assert.equal(urlStem('POST http://app.test/api/checkout'), '/api/checkout');
+  assert.equal(urlStem('DELETE http://app.test/api/roles/:id'), '/api/roles');
+  assert.equal(urlStem('POST http://app.test/graphql#createTask'), '/graphql');
+});
+
+const KEY = 'chromium › a.spec.ts › t';
+const plan = (fixes, faults = [{ op: 'blackout' }]) => ({ info: { [KEY]: { fixes } }, tests: { [KEY]: { faults } } });
+const result = (grade, extra = {}) => ({ key: KEY, title: 't', file: 'a.spec.ts', line: 1, grade, reason: '', notes: [], ...extra });
+const shownFix = { loc: "locator('#total')", to: 'toHaveText', value: '42.00', endpoint: 'GET http://app.test/api/cart', path: ['total'] };
+
+test('suggest: strong and not measurable tests get nothing', () => {
+  const g = { results: [result('strong'), result('not measurable')] };
+  suggest(g, plan({ shown: [shownFix] }), '');
+  assert.ok(g.results.every(r => !r.suggestions));
+});
+
+test('suggest: a decorative test gets the page value to check', () => {
+  const g = { results: [result('decorative')] };
+  suggest(g, plan({ shown: [shownFix] }), '');
+  assert.equal(g.results[0].suggestions[0].code, "await expect(page.locator('#total')).toHaveText('42.00');");
+  assert.match(g.results[0].suggestions[0].why, /`total` in GET \/api\/cart/);
+});
+
+test('suggest: the own write that stayed green comes before page values', () => {
+  const g = { results: [result('decorative')] };
+  suggest(g, plan({ shown: [shownFix] }, [{ op: 'blackout' }, { op: 'fail-write', endpoint: 'POST http://app.test/api/checkout' }]), '');
+  const [first, second] = g.results[0].suggestions;
+  assert.equal(first.kind, 'check-write');
+  assert.match(first.code, /includes\('\/api\/checkout'\) && r\.request\(\)\.method\(\) === 'POST'/);
+  assert.match(first.code, /expect\(\(await saved\)\.ok\(\)\)\.toBe\(true\);$/);
+  assert.equal(second.kind, 'add-check');
+});
+
+test('suggest: weak with its own write surviving names that write', () => {
+  const g = { results: [result('weak', { ownWriteSurvived: 'DELETE http://app.test/api/roles/:id' })] };
+  suggest(g, plan({}), '');
+  assert.match(g.results[0].suggestions[0].code, /includes\('\/api\/roles'\) && r\.request\(\)\.method\(\) === 'DELETE'/);
+});
+
+test('suggest: no data check is phrased as optional', () => {
+  const g = { results: [result('no data check')] };
+  suggest(g, plan({ shown: [shownFix] }), '');
+  assert.match(g.results[0].suggestions[0].why, /^If this test should check data: /);
+});
+
+test('suggest: a write-gated test gets only values it created', () => {
+  const g = { results: [result('write-gated'), { ...result('write-gated'), key: KEY }] };
+  suggest({ results: [g.results[0]] }, plan({ shown: [shownFix] }), '');
+  assert.equal(g.results[0].suggestions, undefined);
+  suggest({ results: [g.results[1]] }, plan({ shown: [{ ...shownFix, created: true }] }), '');
+  assert.equal(g.results[1].suggestions.length, 1);
+});
+
+test('suggest: at most two per test', () => {
+  const g = { results: [result('decorative')] };
+  suggest(g, plan({ shown: [shownFix, { ...shownFix, loc: "locator('#a')" }, { ...shownFix, loc: "locator('#b')" }] }), '');
+  assert.equal(g.results[0].suggestions.length, 2);
+});
+
+// ---- page objects, save responses, form fields, write-gated stops (Commotion-shaped sources) ----
+const { _internal: { pageExpr, stopFix, matchRequest, candidateLeaves } } = require('../../lib/suggest');
+const tmpSuite = files => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-suite-'));
+  for (const [f, src] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), src); }
+  return dir;
+};
+const ATTR_SPEC = `import { test, expect } from '../src/fixtures';
+test('TC_JR_116: Edit attribute', async ({ pageManager }) => {
+  const { journeyBuilderPage } = pageManager;
+  const attrs = journeyBuilderPage.attributesPanel;
+  await attrs.saveButton.click();
+  await attrs.successToast.waitFor({ state: 'visible', timeout: TIMEOUTS.MEDIUM });
+  await pageManager.page.reload();
+  await expect(pageManager.page.getByRole('heading')).toBeVisible();
+});
+test('with page', async ({ page }) => {
+  const savePayloadPromise = page.waitForResponse(
+    (resp) => (resp.request().postData() ?? '').includes('JourneyBuilderUpdate') && resp.ok(),
+    { timeout: TIMEOUTS.EXTENDED }
+  );
+  await journeyBuilderPage.saveJourney();
+  const saveResponse = await savePayloadPromise;
+});
+test('page object only', async ({ tasksPage }) => {
+  await tasksPage.add('x');
+});
+`;
+const HELPER = `export async function retry() {
+  if (!ok) {
+    throw new Error(\`"\${name}" toggle did not reach on\`);
+  }
+}
+`;
+
+test('pageExpr: the page fixture, the expression the test uses, or the page object', () => {
+  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  assert.equal(pageExpr({ file: 'a.spec.ts', line: 2 }, dir), 'pageManager.page');
+  assert.equal(pageExpr({ file: 'a.spec.ts', line: 10 }, dir), 'page');
+  assert.equal(pageExpr({ file: 'a.spec.ts', line: 18 }, dir), 'tasksPage.page');
+  assert.equal(pageExpr({ file: 'missing.ts', line: 1 }, dir), 'page');
+});
+
+test('stopFix: a timed-out waitFor becomes an expect, options kept', () => {
+  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  const f = stopFix({ at: 'a.spec.ts:6', kind: 'action', error: 'TimeoutError: proxy.waitFor: Timeout 10000ms exceeded.' }, dir);
+  assert.equal(f.before, "await attrs.successToast.waitFor({ state: 'visible', timeout: TIMEOUTS.MEDIUM });");
+  assert.equal(f.code, 'await expect(attrs.successToast).toBeVisible({ timeout: TIMEOUTS.MEDIUM });');
+});
+
+test('stopFix: waitFor states and bare waitFor', () => {
+  const dir = tmpSuite({ 'b.ts': "  await row.waitFor({ state: 'hidden' });\n  await this.toast.waitFor();\n  await x.waitFor({ state: 'detached', timeout: 5000 });\n" });
+  assert.equal(stopFix({ at: 'b.ts:1' }, dir).code, 'await expect(row).toBeHidden();');
+  assert.equal(stopFix({ at: 'b.ts:2' }, dir).code, 'await expect(this.toast).toBeVisible();');
+  assert.equal(stopFix({ at: 'b.ts:3' }, dir).code, 'await expect(x).not.toBeAttached({ timeout: 5000 });');
+});
+
+test('stopFix: a waitForResponse that only matches success loses ok() and gains an assertion', () => {
+  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  const f = stopFix({ at: 'a.spec.ts:11', kind: 'action', error: 'TimeoutError: page.waitForResponse: Timeout 30000ms exceeded' }, dir);
+  assert.equal(f.at, 'a.spec.ts:12');
+  assert.equal(f.before, "(resp) => (resp.request().postData() ?? '').includes('JourneyBuilderUpdate') && resp.ok(),");
+  assert.equal(f.code.split('\n')[0], "(resp) => (resp.request().postData() ?? '').includes('JourneyBuilderUpdate'),");
+  assert.equal(f.code.split('\n').pop(), 'expect(saveResponse.ok()).toBe(true);');
+});
+
+test('stopFix: a page-object frame is used when the first frame has nothing to rewrite', () => {
+  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC, 'src/pages/p.ts': 'class P {\n  async save() {\n    await this.successToast.waitFor({ timeout: 15000 });\n  }\n}\n' });
+  const f = stopFix({ at: 'a.spec.ts:5', frames: ['src/pages/p.ts:3', 'a.spec.ts:5'] }, dir);
+  assert.equal(f.at, 'src/pages/p.ts:3');
+  assert.equal(f.code, 'await expect(this.successToast).toBeVisible({ timeout: 15000 });');
+});
+
+test('stopFix: a plain Error from a helper is pointed at, with no code', () => {
+  const dir = tmpSuite({ 'src/utils/retry.ts': HELPER });
+  const f = stopFix({ at: 'src/utils/retry.ts:3', kind: 'action', error: 'Error: "simulation toggle" toggle did not reach on' }, dir);
+  assert.equal(f.code, undefined);
+  assert.match(f.why, /plain Error \("simulation toggle" toggle did not reach on\)/);
+});
+
+test('matchRequest: GraphQL by operation name, REST by path and method', () => {
+  assert.equal(matchRequest('POST https://api.test/#JourneyAttributeCreate'), "(r.request().postData() ?? '').includes('JourneyAttributeCreate')");
+  assert.equal(matchRequest('POST http://app.test/api/checkout'), "r.url().includes('/api/checkout') && r.request().method() === 'POST'");
+});
+
+test('candidateLeaves: a save response is the test data, first, without ids or timestamps', () => {
+  const save = { key: 'POST https://api.test/#JourneyAttributeCreate', write: true,
+    writeShape: require('../../lib/shared').shapeOf({ data: { journeyAttributeCreate: { id: '9f1c2b7e4a3d4e5f8a9b', name: 'Attr-1765', createdAt: '2026-12-05T09:00:00Z', type: 'Text' } } }) };
+  const leaves = candidateLeaves([cart(), save], new Map());
+  assert.equal(leaves[0].value, 'Attr-1765');
+  assert.ok(leaves[0].created && leaves[0].saved);
+  assert.ok(!leaves.some(l => l.value === '9f1c2b7e4a3d4e5f8a9b' || /^2026-/.test(l.value)));
+});
+
+test('fixInputs: a form field filled from the API is checked with toHaveValue', () => {
+  const eps = [endpoint('GET', '/api/attr', { body: { name: 'Customer tier' } })];
+  const shown = [{ t: 'Customer tier', loc: "getByLabel('Name', { exact: true })", self: true, field: true }];
+  const f = fixInputs(eps, [], shown, usage(eps));
+  assert.deepEqual([f.shown[0].loc, f.shown[0].to, f.shown[0].value], ["getByLabel('Name', { exact: true })", 'toHaveValue', 'Customer tier']);
+});
+
+test('suggest: write-gated gets the stop rewritten, with the test\'s page expression in snippets', () => {
+  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  const r = { ...result('write-gated'), file: 'a.spec.ts', line: 2, stoppedAt: { at: 'a.spec.ts:6', kind: 'action', error: 'TimeoutError' } };
+  suggest({ results: [r] }, plan({ shown: [{ ...shownFix, created: true }] }), dir);
+  assert.equal(r.suggestions[0].kind, 'assert-not-wait');
+  assert.equal(r.suggestions[1].code, "await expect(pageManager.page.locator('#total')).toHaveText('42.00');");
+});
+
+// ---- from the first Commotion run (run 54) ----
+const { _internal: { stampVar } } = require('../../lib/suggest');
+const shapeOf = require('../../lib/shared').shapeOf;
+const gql = (op, body, { write = false, late = [] } = {}) => {
+  const sh = shapeOf(body); for (const l of sh.leaves) if (late.includes(l.value)) l.late = true;
+  return { key: `POST https://api.test/#${op}`, method: 'POST', url: 'https://api.test/', status: 200, count: 1, real: 1, write, ...(write ? { writeShape: sh, shape: null } : { shape: sh }) };
+};
+
+test('stampVar: the variable a Date.now() value was built from', () => {
+  const dir = tmpSuite({ 'j.spec.ts': "test('t', async ({ pageManager }) => {\n  const originalName = `Attr-${Date.now()}`;\n  const updatedName = 'Updated-' + Date.now();\n});\n" });
+  const r = { file: 'j.spec.ts', line: 1 };
+  assert.equal(stampVar('Updated-1796486857024', r, dir), 'updatedName');
+  assert.equal(stampVar('Attr-1796486857024', r, dir), 'originalName');
+  assert.equal(stampVar('Other-1796486857024', r, dir), undefined);
+  assert.equal(stampVar('Sentiment', r, dir), null);
+});
+
+test('fixInputs: the creator of a row counts only on an exact match', () => {
+  const eps = [gql('JourneyAttributeGetV2', { data: { content: [{ name: 'Audience Id', createdByUser: { fullName: 'Ashwin k' } }] } })];
+  const partial = fixInputs(eps, [{ t: 'Name Type Created By Audience Id Ashwin k', m: 'toBeVisible', loc: "getByRole('grid')", at: 'j.spec.ts:21' }], [], usage(eps));
+  assert.equal(partial.upgrades[0].value, 'Audience Id');
+  const exact = fixInputs(eps, [{ t: 'Ashwin k', m: 'toBeVisible', loc: "getByRole('cell')", at: 'j.spec.ts:144' }], [], usage(eps));
+  assert.equal(exact.upgrades[0].value, 'Ashwin k');
+});
+
+test('fixInputs: labels from config and dropdown operations are not test data', () => {
+  const eps = [gql('ChatbotDropdownConfigGet', { data: { scopes: [{ description: 'Global' }] } }), gql('ChatbotAttributeGetV2', { data: { content: [{ name: 'User name' }] } })];
+  const shown = [{ t: 'Global', loc: "getByRole('grid')", self: false }, { t: 'User name', loc: "getByRole('grid')", self: false }];
+  assert.deepEqual(fixInputs(eps, [], shown, usage(eps)).shown.map(s => s.value), ['User name']);
+});
+
+test('candidateLeaves: a save that returns an existing row did not create it', () => {
+  const eps = [gql('EvalMetricGet', { data: { content: [{ name: 'Sentiment' }] } }),
+    gql('EvalMetricUpdate', { data: { evalMetricUpdate: { name: 'Sentiment', enumValues: ['POSITIVE'] } } }, { write: true })];
+  const leaves = candidateLeaves(eps, usage(eps));
+  assert.ok(!leaves.some(l => l.created));
+  assert.ok(!leaves.some(l => l.value === 'POSITIVE'), 'enum values in a save response are not the record');
+});
+
+test('suggest: a stamped value uses the variable; a locator built from it gets no value check', () => {
+  const dir = tmpSuite({ 'j.spec.ts': [
+    "test('TC_JR_122', async ({ pageManager }) => {",
+    '  const attr1 = `Popup1-${Date.now()}`;',
+    '  const updatedName = `Updated-${Date.now()}`;',
+    '  await expect(attrs.getAttributeRow(attr1)).toBeVisible();',
+    '  await expect(attrs.table).toBeVisible();',
+    '});', ''].join('\n') });
+  const r = { ...result('write-gated'), file: 'j.spec.ts', line: 1 };
+  const up = (at, value) => ({ at, loc: 'x', from: 'toBeVisible', to: 'toContainText', value, endpoint: 'POST https://api.test/#JourneyAttributeCreate', path: ['data', 'name'] });
+  suggest({ results: [r] }, plan({ upgrades: [up('j.spec.ts:4', 'Popup1-1796486871330'), up('j.spec.ts:5', 'Updated-1796486857024')] }), dir);
+  assert.equal(r.suggestions.length, 1);
+  assert.equal(r.suggestions[0].code, 'await expect(attrs.table).toContainText(updatedName);');
+});
+
+test('stopFix: a plain Error names the caller outside the helper file', () => {
+  const dir = tmpSuite({ 'src/utils/retry.ts': HELPER });
+  const f = stopFix({ at: 'src/utils/retry.ts:3', frames: ['src/utils/retry.ts:3', 'src/utils/retry.ts:1', 'src/pages/base-page.ts:2136'], kind: 'action', error: 'Error: x' }, dir);
+  assert.match(f.why, /called from src\/pages\/base-page\.ts:2136/);
+});
+
+test('suggest: no check for a value an assertion already looks its element up by', () => {
+  const r = result('write-gated');
+  const p = plan({ shown: [{ ...shownFix, value: 'Popup1-1796486871330', created: true }], lookups: ["getByRole('row').filter({ hasText: 'Popup1-1796486871330' })"] });
+  suggest({ results: [r] }, p, '');
+  assert.equal(r.suggestions, undefined);
+});
+
+test('fixInputs: the signed-in user read through a GraphQL profile operation is not test data', () => {
+  const eps = [gql('UserProfileGet', { data: { userProfileGet: { fullName: 'Ashwin k' } } }), gql('JourneyAttributeGetV2', { data: { content: [{ name: 'Audience Id' }] } })];
+  const shown = [{ t: 'Ashwin k', loc: "getByRole('grid')", self: false }, { t: 'Audience Id', loc: "getByRole('grid')", self: false }];
+  assert.deepEqual(fixInputs(eps, [], shown, usage(eps)).shown.map(s => s.value), ['Audience Id']);
+});
+
+test('stopFix: a multi-line predicate with ok() on its own line (Commotion armPersistWait)', () => {
+  const dir = tmpSuite({ 'src/pages/base-page.ts': [
+    '  async armPersistWait(names: string[]) {',
+    '    const responsePromise = this.page.waitForResponse(',
+    '      (resp) =>',
+    "        resp.request().method() === 'POST' &&",
+    "        names.some((name) => (resp.request().postData() ?? '').includes(name)) &&",
+    '        resp.ok(),',
+    '      { timeout: TIMEOUTS.EXTENDED }',
+    '    );',
+    '    try {',
+    '      const resp = await responsePromise;',
+    '      return resp;',
+    '    } catch {}',
+    '  }', ''].join('\n') });
+  const f = stopFix({ at: 'src/pages/base-page.ts:2', kind: 'action', error: 'TimeoutError: page.waitForResponse: Timeout 60000ms exceeded' }, dir);
+  assert.equal(f.at, 'src/pages/base-page.ts:5');
+  assert.equal(f.before.split('\n')[1], 'resp.ok(),');
+  assert.equal(f.code.split('\n')[0], "names.some((name) => (resp.request().postData() ?? '').includes(name)),");
+  assert.equal(f.code.split('\n').pop(), 'expect(resp.ok()).toBe(true);');
+});
