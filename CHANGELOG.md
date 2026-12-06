@@ -2,6 +2,18 @@
 
 ## Unreleased (phase 2: fix suggestions)
 
+- **Contexts a test opens itself are measured.** A test that calls `browser.newContext()` (to sign in a
+  second user, say), in its body or in a fixture, used to come out not measurable. Its contexts are now
+  recorded and faulted like the one Playwright gives it. Found on n8n, whose `start.withNewUser()` does this.
+- **Fix suggestions no longer hard-code values made fresh by each run.** The baseline runs twice; a value only
+  one run showed (a random suffix from `nanoid()`, a timestamp) is checked through the test's own variable
+  (`` const name = `My account ${nanoid()}` `` is found by its literal prefix), or not suggested at all. An
+  element found by such a value is not used as a place to check another one.
+- **Config text is not suggested as data:** licence and plan, roles, types, versions, translations and any
+  static `.json` file, unless the test created the value. A lone lowercase word (`credential`) matches only
+  an element whose whole text it is.
+- **No "plain Error" advice for a Playwright call's own error** (`page.waitForRequest: Target page closed`),
+  and a suggestion with no code shows its line as context, not as a line to delete.
 - **Fix suggestions.** Each test graded below strong gets up to two changes to make, built from what the
   baseline run saw. A suggestion never changes a grade. Shown in the terminal (`fix:`), in the HTML report and
   in `report.json` (`results[].suggestions`). There are three kinds:

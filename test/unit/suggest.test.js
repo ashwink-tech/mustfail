@@ -444,3 +444,88 @@ test('stopFix: a click that hung on a success-only toast gets an assertion befor
   assert.equal(out[2], "  await expect(page.getByLabel('Profile Updated').getByRole('button', { name: 'Close' })).toBeVisible();");
   assert.equal(out[3], '  await page');
 });
+
+// ---- from the n8n run (credentials folder) ----
+test('valueVar: the variable a value is built in, by its literal prefix (nanoid, not only Date.now())', () => {
+  const { _internal: { valueVar } } = require('../../lib/suggest');
+  const dir = tmpSuite({ 'n.spec.ts': [
+    "const shared = `Shared folder ${nanoid()}`;",
+    "test('t', async ({ n8n }) => {",
+    "  const credentialName = `My awesome Notion account ${nanoid()}`;",
+    "  const short = `My ${nanoid()}`;",
+    "  const old = 'Updated-' + Date.now();",
+    '});', ''].join('\n') });
+  const r = { file: 'n.spec.ts', line: 2 };
+  assert.equal(valueVar('My awesome Notion account V1StGXR8_Z5jdHi6B', r, dir), 'credentialName', 'longest prefix wins');
+  assert.equal(valueVar('Updated-1796486857024', r, dir), 'old');
+  assert.equal(valueVar('Shared folder abc123', r, dir), 'shared', 'a file-level variable when the body has none');
+  assert.equal(valueVar('Test Project 27q1B2e9', r, dir), null);
+});
+
+test('fixInputs: a value only one baseline run showed is marked as varying; a stable one is not', () => {
+  const eps = [endpoint('GET', '/rest/projects/abc', { body: { data: { name: 'Test Project 27q1B2e9', owner: 'Personal space' } } })];
+  const shown = [{ t: 'Test Project 27q1B2e9', loc: "getByTestId('project-name')", self: true },
+    { t: 'Personal space', loc: "getByTestId('project-owner')", self: true }];
+  const corpora = ['Test Project 27q1B2e9\nPersonal space', 'Test Project 9xQ0aa1M\nPersonal space'];
+  const f = fixInputs(eps, [], shown, usage(eps), corpora);
+  const by = Object.fromEntries(f.shown.map(s => [s.value, !!s.varies]));
+  assert.deepEqual(by, { 'Test Project 27q1B2e9': true, 'Personal space': false });
+});
+
+test('fixInputs: a test id that no run showed as text does not count as varying', () => {
+  const eps = [endpoint('GET', '/rest/projects/abc', { body: { data: { name: 'Personal space' } } })];
+  const f = fixInputs(eps, [], [{ t: 'Personal space', loc: "getByTestId('project-owner')", self: true }], usage(eps), ['Personal space', 'Personal space']);
+  assert.equal(f.shown.length, 1);
+  assert.ok(!f.shown[0].varies);
+});
+
+test('fixInputs: an element found by a varying text is never the place to check another value', () => {
+  const eps = [endpoint('GET', '/api/rows', { body: { rows: [{ name: 'Row ab12cd34', status: 'Ready to ship' }] } })];
+  const shown = [{ t: 'Row ab12cd34 Ready to ship', loc: "getByRole('row').filter({ hasText: 'Row ab12cd34' })" }];
+  const f = fixInputs(eps, [], shown, usage(eps), ['Row ab12cd34 Ready to ship', 'Row zz98yy76 Ready to ship']);
+  assert.equal(f, null);
+});
+
+test('suggest: a varying value is checked through the test variable, or not suggested at all', () => {
+  const dir = tmpSuite({ 'a.spec.ts': "test('t', async ({ page }) => {\n  const name = `My awesome Notion account ${nanoid()}`;\n});\n" });
+  const mk = value => ({ loc: "getByTestId('credential-name')", to: 'toHaveText', value, varies: true, endpoint: 'GET http://app.test/rest/credentials', path: ['data', '*', 'name'] });
+  const r1 = result('no data check');
+  suggest({ results: [r1] }, plan({ shown: [mk('My awesome Notion account V1StGXR8')] }), dir);
+  assert.equal(r1.suggestions[0].code, "await expect(page.getByTestId('credential-name')).toHaveText(name);");
+  const r2 = result('no data check');
+  suggest({ results: [r2] }, plan({ shown: [mk('Test Project 27q1B2e9')] }), dir);
+  assert.equal(r2.suggestions, undefined, 'made by a helper: no literal, no variable, no suggestion');
+});
+
+test('candidateLeaves: licence, roles, types, versions and static .json are config; a value the test made there still counts', () => {
+  const { _internal: { candidateLeaves } } = require('../../lib/suggest');
+  const eps = [
+    endpoint('GET', '/rest/license', { body: { data: { license: { planName: 'Enterprise' } } } }),
+    endpoint('GET', '/rest/roles', { body: { data: { credential: [{ roleType: 'credential', displayName: 'Credential Owner' }, { displayName: 'Auditor role 42' }] } }, late: ['Auditor role 42'] }),
+    endpoint('GET', '/types/credentials.json', { body: [{ displayName: 'Allowed HTTP Request Domains' }] }),
+    endpoint('GET', '/api/versions/2.50.7', { body: { name: 'Release notes' } }),
+    endpoint('GET', '/rest/workflows', { body: { data: [{ name: 'My workflow' }] } }),
+  ];
+  const shell = Object.fromEntries(candidateLeaves(eps, usage(eps)).map(l => [l.value, !!l.shell]));
+  assert.deepEqual(shell, { 'Enterprise': true, 'credential': true, 'Credential Owner': true, 'Auditor role 42': false,
+    'Allowed HTTP Request Domains': true, 'Release notes': true, 'My workflow': false });
+});
+
+test('fixInputs: a lone lowercase word matches only the whole text, never inside a sentence', () => {
+  const eps = [endpoint('GET', '/api/items', { body: { items: [{ kind: 'credential', title: 'Weekly report' }] } })];
+  const asserted = [{ t: 'Problem creating credential', m: 'toBeVisible', loc: "getByTestId('toast')", at: 'a.spec.ts:5' },
+    { t: 'credential', m: 'toBeVisible', loc: "getByTestId('kind')", at: 'a.spec.ts:6' }];
+  const f = fixInputs(eps, asserted, [], usage(eps));
+  assert.deepEqual(f.upgrades.map(u => [u.at, u.to, u.value]), [['a.spec.ts:6', 'toHaveText', 'credential']]);
+});
+
+test('stopFix: a Playwright call that threw because the page closed is not a helper\'s plain Error', () => {
+  const dir = tmpSuite({ 'o.spec.ts': [
+    "test('oauth', async ({ n8n }) => {",
+    "  const popup = await popupPromise;",
+    '  const authRequest = await popup.waitForRequest(/accounts\\.google\\.com/);',
+    '});', ''].join('\n') });
+  assert.equal(stopFix({ at: 'o.spec.ts:3', kind: 'action', error: 'Error: page.waitForRequest: Target page, context or browser has been closed' }, dir), null);
+  const helper = tmpSuite({ 'h.ts': "export async function retry() {\n  throw new Error('Toggle never settled');\n}\n" });
+  assert.ok(stopFix({ at: 'h.ts:2', kind: 'action', error: 'Error: Toggle never settled' }, helper).why.includes('plain Error'));
+});
