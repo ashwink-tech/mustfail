@@ -127,6 +127,12 @@ More than one gate:
 - **Measuring:** text that still has no handle keeps a short tag and role trail in the baseline, so the next
   real run shows which markup goes unnamed.
 
+Row names (6 Dec):
+- a row named by a `Date.now()` value (`item_1796521629158_02i09o`) uses the test's variable, or the suggestion
+  is dropped;
+- a first cell with two lines (a name, then its category) names the row by its first line only;
+- text inside `role="alert"` or `role="status"` is found through that container.
+
 ## Out of scope for phase 2
 
 - Rewriting test files automatically. mustfail prints the change and you apply it. A `--fix` flag can come once
