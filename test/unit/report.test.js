@@ -27,3 +27,18 @@ test('HTML report escapes titles and reasons', () => {
   assert.ok(!html.includes('<b></div>'), 'notes are escaped');
   assert.ok(html.includes('&lt;img src=x'));
 });
+
+test('a suggestion with no code shows its line as context, not as a line to delete', () => {
+  const graded = { counts: { 'write-gated': 1 }, results: [{ grade: 'write-gated', title: 't', file: 'a.spec.ts', line: 1, reason: 'r', notes: [],
+    suggestions: [{ kind: 'assert-not-wait', why: 'It stopped on a plain Error.', before: "await toggle('x');" }] }] };
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mf-rep-')), 'r.html');
+  writeHtml(file, graded, { seconds: 1 });
+  const html = fs.readFileSync(file, 'utf8');
+  assert.ok(html.includes('<pre class="ctx">await toggle(&#39;x&#39;);</pre>') || html.includes('<pre class="ctx">await toggle(\'x\');</pre>'));
+  assert.ok(!html.includes('- await toggle'));
+  const lines = []; const log = console.log; console.log = (...a) => lines.push(a.join(' '));
+  try { require('../../lib/report').printConsole(graded, { seconds: 1 }); } finally { console.log = log; }
+  const out = lines.join('\n');
+  assert.ok(out.includes("          await toggle('x');"), out);
+  assert.ok(!out.includes("- await toggle('x');"));
+});
