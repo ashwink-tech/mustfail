@@ -9,9 +9,15 @@
   one run showed (a random suffix from `nanoid()`, a timestamp) is checked through the test's own variable
   (`` const name = `My account ${nanoid()}` `` is found by its literal prefix), or not suggested at all. An
   element found by such a value is not used as a place to check another one.
-- **Config text is not suggested as data:** licence and plan, roles, types, versions, translations and any
-  static `.json` file, unless the test created the value. A lone lowercase word (`credential`) matches only
-  an element whose whole text it is.
+- **Fix suggestions no longer hard-code generated ids.** A value or test id holding a nanoid-style token
+  (`1CNIcaZgPDGl2XVfos9Zg`) is treated like a timestamp, even when both runs showed it (leftover data from
+  another test, on a database that is not reset between tests).
+- **Config text is not suggested as data,** in either kind of value check: licence and plan, roles and role
+  names (`globalRole.displayName`), types, versions, translations and any static `.json` file, unless the test
+  created the value. A lone lowercase word (`credential`) matches only an element whose whole text it is.
+- **Snippets reach the page the way the test's fixture does elsewhere** (`n8n.page`), when the test itself
+  never names its page, instead of a bare `page` it doesn't have.
+- **A label handle must be unique on the page,** hidden fields included, as `getByLabel` is strict.
 - **No "plain Error" advice for a Playwright call's own error** (`page.waitForRequest: Target page closed`),
   and a suggestion with no code shows its line as context, not as a line to delete.
 - **Fix suggestions.** Each test graded below strong gets up to two changes to make, built from what the
