@@ -182,6 +182,9 @@ work, so two folders: `credentials` (26 tests) and `sharing` (17, mostly two sig
   - a "plain Error" suggestion on `page.waitForRequest: Target page closed`, printed as a line to delete;
   - snippets used `page` in tests that only take `n8n`; now `n8n.page`;
   - a label handle shared by three fields (`getByLabel('editable input')`) failed in strict mode.
+  - a test that found a credential by name (`filter({ hasText })` then `toBeVisible()`) was graded "no data
+    check": the name sat past row 5 of a long list, and a value named only in the locator was a weak link.
+    Both fixed; it now comes out strong.
 - **Proof:** `mustfail fix` applied 5 suggestions to 4 tests. Three are now strong. The fourth checks a node
   name that the test also uses to find its way, so a wrong name fails the navigation before the check: it moved
   to unproven, and no value check can do better there.
