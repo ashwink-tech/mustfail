@@ -161,6 +161,31 @@ drops):
 - **Write-gated:** TC-AW-971 and TC-AW-1019 now stop at a second wait (`evals-metrics-page.ts:553`), which
   their suggestion now rewrites.
 
+## n8n, a bigger open-source suite (6 Dec)
+
+n8n 2.50.7: 1,026 e2e tests in 237 files. Run here against the published npm build on SQLite (Node 24, no
+Docker), with the suite's own `tsconfig` pointed at `n8n-containers` source and `channel: 'chrome'`; both are
+local setup edits, not sent anywhere. At about 25 seconds per fault run on 2 CPUs the whole suite is a day's
+work, so two folders: `credentials` (26 tests) and `sharing` (17, mostly two signed-in users).
+
+- **Grades** (credentials + sharing, 43 tests, 73 minutes): 13 strong, 1 weak, 7 no data check, 2 unproven,
+  1 write-gated, 19 not measurable. Of the 19: 8 API-only tests (correct), 6 unstable on this slow box, 1 that
+  needs a server setting I did not turn on, and serial-group tests that depend on the one before.
+- **Fixed from this run:**
+  - contexts a test opens itself (`browser.newContext()`, n8n's `start.withNewUser()`) were not measured; now
+    recorded and faulted like the fixture's own. "Set a default credential when adding nodes" went from not
+    measurable to strong; the tasks example's "own browser context" test likewise;
+  - suggestions hard-coded per-run values (`'Test Project 27q1B2e9'`) and leftover generated ids from other
+    tests; now the test's variable, found by literal prefix, or nothing;
+  - config text suggested as data (`'Enterprise'` from `/rest/license`, a label from `/types/credentials.json`,
+    the role name `'Owner'`, the enum `'credential'`);
+  - a "plain Error" suggestion on `page.waitForRequest: Target page closed`, printed as a line to delete;
+  - snippets used `page` in tests that only take `n8n`; now `n8n.page`;
+  - a label handle shared by three fields (`getByLabel('editable input')`) failed in strict mode.
+- **Proof:** `mustfail fix` applied 5 suggestions to 4 tests. Three are now strong. The fourth checks a node
+  name that the test also uses to find its way, so a wrong name fails the navigation before the check: it moved
+  to unproven, and no value check can do better there.
+
 ## Out of scope for phase 2
 
 - Rewriting test files automatically. mustfail prints the change and you apply it. A `--fix` flag can come once

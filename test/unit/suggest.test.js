@@ -529,3 +529,37 @@ test('stopFix: a Playwright call that threw because the page closed is not a hel
   const helper = tmpSuite({ 'h.ts': "export async function retry() {\n  throw new Error('Toggle never settled');\n}\n" });
   assert.ok(stopFix({ at: 'h.ts:2', kind: 'action', error: 'Error: Toggle never settled' }, helper).why.includes('plain Error'));
 });
+
+test('randomToken: generated ids, not words, codes or camelCase names', () => {
+  const { _internal: { randomToken } } = require('../../lib/suggest');
+  for (const v of ['My awesome Notion account 1CNIcaZgPDGl2XVfos9Zg', 'node-credentials-select-item-FlzRv7roHerTNDDV', 'qBV0y5XmO4wIu9P4'])
+    assert.equal(randomToken(v), true, v);
+  for (const v of ['userProfileSection2', 'INV2024001', 'Weekly report', 'Updated-1796486857024', 'getUserData2'])
+    assert.equal(randomToken(v), false, v);
+});
+
+test('fixInputs: leftover data from another test (a generated id in both runs) is not suggested by literal; nor is an element whose test id holds one', () => {
+  const eps = [endpoint('GET', '/rest/credentials/for-workflow', { body: { data: [{ name: 'My awesome Notion account 1CNIcaZgPDGl2XVfos9Zg' }, { name: 'Team Slack account' }] } })];
+  const shown = [{ t: 'My awesome Notion account 1CNIcaZgPDGl2XVfos9Zg', loc: "getByTestId('credential-name')", self: true },
+    { t: 'Team Slack account', loc: "getByTestId('node-credentials-select-item-FlzRv7roHerTNDDV')", self: true }];
+  const both = 'My awesome Notion account 1CNIcaZgPDGl2XVfos9Zg\nTeam Slack account';
+  const f = fixInputs(eps, [], shown, usage(eps), [both, both]);
+  assert.deepEqual(f.shown.map(s => [s.value, !!s.varies]), [['My awesome Notion account 1CNIcaZgPDGl2XVfos9Zg', true]]);
+});
+
+test('fixInputs: role names and config text are never put into a value check', () => {
+  const eps = [endpoint('GET', '/rest/projects/abc', { body: { data: { implicitMembers: [{ globalRole: { displayName: 'Owner' } }] } } }),
+    endpoint('GET', '/rest/license', { body: { data: { planName: 'Enterprise' } } })];
+  const asserted = [{ t: 'Share with Owner', m: 'toBeVisible', loc: "getByTestId('modal')", at: 'a.spec.ts:4' },
+    { t: 'Enterprise plan', m: 'toBeVisible', loc: "getByTestId('badge')", at: 'a.spec.ts:5' }];
+  assert.equal(fixInputs(eps, asserted, [], usage(eps)), null);
+});
+
+test('pageExpr: a test that never names its page reaches it the way its fixture does elsewhere (n8n.page)', () => {
+  const dir = tmpSuite({
+    'e2e/a.spec.ts': "test('a', async ({\n  n8n,\n  api,\n}) => {\n  await n8n.navigate.toWorkflow('x');\n});\n",
+    'e2e/b.spec.ts': "test('b', async ({ n8n }) => {\n  await n8n.page.goto('/');\n  await expect(n8n.page.getByTestId('x')).toBeVisible();\n});\n",
+    'e2e/c.spec.ts': "test('c', async ({ api }) => {\n  await api.createUser();\n});\n" });
+  assert.equal(pageExpr({ file: 'e2e/a.spec.ts', line: 1 }, dir), 'n8n.page');
+  assert.equal(pageExpr({ file: 'e2e/c.spec.ts', line: 1 }, dir), 'page', 'nothing to go on');
+});
