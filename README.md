@@ -1,4 +1,4 @@
-# mustfail
+<h1 align="center"><img src="https://raw.githubusercontent.com/ashwink-tech/mustfail/main/.github/assets/logo.png" alt="mustfail: a test passes only when it fails" width="460"></h1>
 
 `mustfail` finds Playwright tests that stay green when the app is broken. It runs your suite while it fails or changes your API's responses, then reports which tests noticed. You don't edit your tests or your config.
 
