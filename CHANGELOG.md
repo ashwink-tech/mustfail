@@ -2,6 +2,12 @@
 
 ## Unreleased (phase 2: fix suggestions)
 
+- **A locator that names a value is a check of it.** `toBeVisible()` on `filter({ hasText: 'X' })`,
+  `getByText('X')` or `{ name: 'X' }` fails when X is wrong, so it now links the test to X and plans a fault on
+  it. Negated and hidden checks stay weak links: they hold once the row is gone.
+- **Rows past the first five keep their names** (`name`, `title`, `label` and the like, up to 400 rows), so a
+  row far down a long list, such as one other tests left in a shared database or one just added at the end,
+  can still be linked. Found on n8n, where a correct credential check was graded "no data check".
 - **Contexts a test opens itself are measured.** A test that calls `browser.newContext()` (to sign in a
   second user, say), in its body or in a fixture, used to come out not measurable. Its contexts are now
   recorded and faulted like the one Playwright gives it. Found on n8n, whose `start.withNewUser()` does this.
