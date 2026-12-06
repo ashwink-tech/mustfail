@@ -410,3 +410,17 @@ test('fixInputs: a value shown in a row is found through the row, never by itsel
   const f = fixInputs(eps, [], shown, usage(eps));
   assert.deepEqual(f.shown.map(s => [s.loc, s.value]), [["getByRole('row').filter({ hasText: 'high' })", 'Write report']]);
 });
+
+test('locArg: a row named by a stamped value uses the test variable, or the suggestion is dropped', () => {
+  const { _internal: { locArg } } = require('../../lib/suggest');
+  const dir = tmpSuite({ 'c.spec.ts': "test('t', async ({ pageManager }) => {\n  const contextName = `context_${Date.now()}_${rand()}`;\n});\n" });
+  const r = { file: 'c.spec.ts', line: 1 };
+  assert.equal(locArg("getByRole('row').filter({ hasText: 'context_1796521629158_02i09o' })", r, dir), "getByRole('row').filter({ hasText: contextName })");
+  assert.equal(locArg("getByRole('row').filter({ hasText: 'bot_1796521629739_99swli' })", r, dir), null);
+  assert.equal(locArg("getByRole('row').filter({ hasText: 'User name' })", r, dir), "getByRole('row').filter({ hasText: 'User name' })");
+});
+
+test('locArg: a locator with a line break in its text is dropped', () => {
+  const { _internal: { locArg } } = require('../../lib/suggest');
+  assert.equal(locArg("getByRole('row').filter({ hasText: 'Tool Call Success (In %)\nAccuracy' })", { file: 'x', line: 1 }, '/nonexistent'), null);
+});

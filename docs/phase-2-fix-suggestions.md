@@ -147,8 +147,19 @@ run again.
 - **Measuring:** text that still has no handle keeps a short tag and role trail in the baseline, so the next
   real run shows which markup goes unnamed.
 
-Blocked: the Commotion runs on 6 Dec (57, 58) stopped at login. UAT answered "User credentials have expired"
-for the suite's test user. The row locators and the no-handle trail are not measured on Commotion yet.
+Commotion run 59 (6 Dec, after the test user's password was updated; 35 tests, 25 minutes, no network
+drops):
+- **Grades:** 21 strong, 5 write-gated, 8 no data check, 1 unproven. Run 54 had 11 strong and 10 write-gated:
+  the applied suggestions held across all five spec files.
+- **Handles:** of 349 texts the scan recorded, 23% now have a row handle (none before), 14% a role
+  container, 3% a test id or id, and 57% still none. Nearly all of the unnamed text is plain nested `div`s;
+  13 are inside `role="alert"`, now treated as a container.
+- **Fixed from this run's data:**
+  - a row named by a `Date.now()` value (`context_1796521629158_02i09o`) now uses the test's variable, or the
+    suggestion is dropped;
+  - a first cell with two lines (a name, then its category) now names the row by its first line only.
+- **Write-gated:** TC-AW-971 and TC-AW-1019 now stop at a second wait (`evals-metrics-page.ts:553`), which
+  their suggestion now rewrites.
 
 ## Out of scope for phase 2
 
