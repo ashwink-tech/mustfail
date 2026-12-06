@@ -424,3 +424,23 @@ test('locArg: a locator with a line break in its text is dropped', () => {
   const { _internal: { locArg } } = require('../../lib/suggest');
   assert.equal(locArg("getByRole('row').filter({ hasText: 'Tool Call Success (In %)\nAccuracy' })", { file: 'x', line: 1 }, '/nonexistent'), null);
 });
+
+test('stopFix: a click that hung on a success-only toast gets an assertion before it (bulletproof-react)', () => {
+  const dir = tmpSuite({ 'profile.spec.ts': [
+    "test('profile', async ({ page }) => {",
+    "  await page.getByRole('button', { name: 'Submit' }).click();",
+    '  await page',
+    "    .getByLabel('Profile Updated')",
+    "    .getByRole('button', { name: 'Close' })",
+    '    .click();',
+    "  await expect(page.getByText('My bio')).toBeVisible();",
+    '});', ''].join('\n') });
+  const f = stopFix({ at: 'profile.spec.ts:6', kind: 'action', error: 'Error: locator.click: Test ended.' }, dir);
+  assert.equal(f.at, 'profile.spec.ts:3');
+  assert.equal(f.edits[0].text, "await expect(page.getByLabel('Profile Updated').getByRole('button', { name: 'Close' })).toBeVisible();");
+  const { fixAll } = require('../../lib/fix');
+  fixAll([{ title: 'profile', file: 'profile.spec.ts', suggestions: [{ kind: 'assert-not-wait', why: f.why, edits: f.edits }] }], dir);
+  const out = fs.readFileSync(path.join(dir, 'profile.spec.ts'), 'utf8').split('\n');
+  assert.equal(out[2], "  await expect(page.getByLabel('Profile Updated').getByRole('button', { name: 'Close' })).toBeVisible();");
+  assert.equal(out[3], '  await page');
+});
