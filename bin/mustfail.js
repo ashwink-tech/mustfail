@@ -301,7 +301,7 @@ function isLocalUrl(u) {
   try { return ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(new URL(u).hostname); } catch { return true; }
 }
 
-function confirm(question) {
+function askYesNo(question) {
   process.stdout.write(question);
   const buf = Buffer.alloc(64);
   const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -395,7 +395,7 @@ async function main() {
         'Fault runs repeat every request your tests make, including creates, updates and deletes that the fault does not target.\n' +
         'On a shared environment that means extra test data and load. If you accept that, rerun with --allow-remote.');
     }
-    if (!opts.yes && process.stdin.isTTY && !confirm('Continue? [y/N] ')) { console.log('Stopped.'); return; }
+    if (!opts.yes && process.stdin.isTTY && !askYesNo('Continue? [y/N] ')) { console.log('Stopped.'); return; }
     let previous = null;
     try { previous = readJson(files.report); } catch {}
     for (const f of Object.values(files)) fs.rmSync(f, { force: true });
@@ -455,18 +455,18 @@ async function main() {
     let graded = grade(plan, faults || { rows: [] });
     // Each strong or write-gated grade rests on one run. Repeat that run once; where the two disagree the
     // weaker result counts (confirm.js).
-    const confirm = planned > 0 && opts.confirm ? confirmPlan(plan, faults.rows, graded) : null;
-    if (confirm) {
+    const recheck = planned > 0 && opts.confirm ? confirmPlan(plan, faults.rows, graded) : null;
+    if (recheck) {
       const confirmFiles = { plan: path.join(out, 'confirm-plan.json'), faults: path.join(out, 'confirm.json') };
-      fs.writeFileSync(confirmFiles.plan, JSON.stringify(confirm.plan, null, 1));
+      fs.writeFileSync(confirmFiles.plan, JSON.stringify(recheck.plan, null, 1));
       fs.rmSync(confirmFiles.faults, { force: true });
-      console.log(`   Repeating the ${confirm.count} ${confirm.count === 1 ? 'run a strong or write-gated grade rests' : 'runs that strong and write-gated grades rest'} on`);
+      console.log(`   Repeating the ${recheck.count} ${recheck.count === 1 ? 'run a strong or write-gated grade rests' : 'runs that strong and write-gated grades rest'} on`);
       await runPlaywright({ configPath, wrapper, extra: opts.extra, phase: 'confirm',
-        env: { ...faultEnv, MUSTFAIL_PLAN: confirmFiles.plan, MUSTFAIL_REPEAT: String(confirm.plan.maxFaults), MUSTFAIL_RESULTS: confirmFiles.faults } });
+        env: { ...faultEnv, MUSTFAIL_PLAN: confirmFiles.plan, MUSTFAIL_REPEAT: String(recheck.plan.maxFaults), MUSTFAIL_RESULTS: confirmFiles.faults } });
       const again = readJson(confirmFiles.faults) || { rows: [] };
       const merged = mergeConfirm(faults.rows, again.rows);
       faults.rows = merged.rows;
-      faults.confirm = { repeated: confirm.count, same: merged.same, differed: merged.differed };
+      faults.confirm = { repeated: recheck.count, same: merged.same, differed: merged.differed };
       fs.writeFileSync(files.faults, JSON.stringify(faults, null, 1));
       graded = grade(plan, faults);
       if (merged.differed) console.log(`   ${merged.differed} of them came out differently the second time; the weaker result is counted (see the notes).`);

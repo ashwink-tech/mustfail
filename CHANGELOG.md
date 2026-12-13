@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an interactive run (in a terminal, without `--yes`) crashed right after printing the plan with `ReferenceError: Cannot access 'confirm' before initialization`, local or remote target alike. A variable added for the second look in alpha.39 shadowed the prompt. Runs with `--yes`, and all CI runs, were not affected. A unit test now drives the CLI to the prompt.
+
 ## 0.1.0-alpha.42
 
 - README rewritten in plainer language. Same content; no code change.
