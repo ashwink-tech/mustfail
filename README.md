@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** mustfail makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder.
+**Network:** `mustfail run` makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name.
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets.
 
