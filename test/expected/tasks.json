@@ -8,7 +8,7 @@
   "tasks.spec.ts › rows appear (poll)": "unproven",
   "tasks.spec.ts › ticking a checkbox ticks it (browser only)": "unproven",
   "tasks.spec.ts › API only: tasks endpoint": "not measurable",
-  "tasks.spec.ts › own browser context": "not measurable",
+  "tasks.spec.ts › own browser context": "strong",
   "tasks.spec.ts › fully mocked list": "not measurable",
   "tasks.spec.ts › flaky on purpose": "not measurable",
   "tasks.spec.ts › list request fails (mocked 500): the heading is still shown": "not measurable",

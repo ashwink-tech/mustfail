@@ -173,3 +173,14 @@ test('faults on a call most tests in the run read are stamped session-wide', () 
   assert.ok(on('/init').length > 0 && on('/init').every(f => f.sessionWide === true));
   assert.ok(on('/api/tasks').length > 0 && on('/api/tasks').every(f => f.sessionWide === undefined));
 });
+
+test('linkStrength: a locator that names the value links even a visibility check; negated and hidden stay weak (n8n credential picker)', () => {
+  const loc = "getByRole('option').filter({ hasText: 'Member Credential xHRsimfp6PXXzAyKN-efV' })";
+  const t = 'Member Credential xHRsimfp6PXXzAyKN-efV\nNotion API';
+  assert.equal(linkStrength('Member Credential xHRsimfp6PXXzAyKN-efV', { t, m: 'toBeVisible', loc }), 0.2);
+  assert.equal(linkStrength('Member Credential xHRsimfp6PXXzAyKN-efV', { t, m: 'not.toBeVisible', loc }), 1.4);
+  assert.equal(linkStrength('Member Credential xHRsimfp6PXXzAyKN-efV', { t, m: 'toBeHidden', loc }), 1.4);
+  assert.equal(linkStrength('Notion API', { t, m: 'toBeVisible', loc }), 1.4, 'a value only in the text, not the locator, stays weak');
+  assert.equal(linkStrength('Save', { t: 'Save', m: 'toBeVisible', loc: "getByRole('button', { name: 'Save' })" }), 0);
+  assert.equal(linkStrength('Sav', { t: 'Sav', m: 'toBeVisible', loc: "getByText('Sav')" }), 1.2, 'too short to count');
+});

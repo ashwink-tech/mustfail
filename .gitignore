@@ -6,3 +6,8 @@ playwright-report/
 *.tgz
 examples/cart odd/
 test/failed/
+examples/cart-fixed/*
+!examples/cart-fixed/tests/
+examples/cart-fixed/tests/*
+!examples/cart-fixed/tests/cart.spec.ts
+examples/cart-autofix/

@@ -6,6 +6,7 @@ const { spawn, spawnSync } = require('child_process');
 const { buildPlan } = require('../lib/plan');
 const { grade } = require('../lib/grade');
 const { printConsole, writeHtml } = require('../lib/report');
+const { suggest } = require('../lib/suggest');
 const { retryPlan, mergeRetry } = require('../lib/lost');
 const { GRADES } = require('../lib/report');
 const { confirmPlan, mergeConfirm } = require('../lib/confirm');
@@ -16,6 +17,11 @@ const HELP = `mustfail: find Playwright tests that stay green when the app is br
 
 Usage:
   npx mustfail run [options] [-- <extra playwright test args>]
+  npx mustfail fix [--dry-run] [-o <dir>]   Apply the last run's fix suggestions that need no judgment
+  npx mustfail upload --server <url> --key <key> [--project <name>] [-o <dir>]
+                                            Send the last run's grades to a mustfail cloud dashboard
+                                            (names, grades, reasons, git branch and commit; never
+                                            response samples). Also MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY.
 
 Options:
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
@@ -68,6 +74,10 @@ function parseArgs(argv) {
       if (bad.length) fail(`--fail-on: unknown grade ${bad.join(', ')}. Grades: ${GRADES.join(', ')}.`);
     }
     else if (a === '--yes' || a === '-y') opts.yes = true;
+    else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--server') opts.server = value(++i, a);
+    else if (a === '--key') opts.key = value(++i, a);
+    else if (a === '--project') opts.project = value(++i, a);
     else if (a === '-h' || a === '--help') opts.cmd = 'help';
     else fail(`Unknown option: ${a}\n\n${HELP}`);
   }
@@ -326,10 +336,44 @@ function readJson(p) {
   return JSON.parse(fs.readFileSync(p, 'utf8'));
 }
 
+// `mustfail fix`: apply the mechanical suggestions from the last report, list the rest.
+function runFix(opts) {
+  const { fixAll } = require('../lib/fix');
+  const reportFile = path.resolve(opts.out, 'report.json');
+  let report;
+  try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
+  if (!report.results.some(r => r.suggestions)) { console.log('No fix suggestions in the last report.'); return; }
+  const root = path.resolve(report.meta?.root || '.');
+  const { applied, skipped, changed } = fixAll(report.results, root, { write: !opts.dryRun });
+  const files = Object.keys(changed);
+  console.log(opts.dryRun ? `Would change ${files.length} file(s):` : `Changed ${files.length} file(s):`);
+  for (const f of files) console.log(`  ${path.relative(process.cwd(), path.resolve(root, f))}`);
+  for (const a of applied) console.log(`  ${opts.dryRun ? 'would apply' : 'applied'}  ${a.kind.padEnd(15)} ${a.file}  ${a.title}`);
+  if (skipped.length) {
+    console.log(`\nLeft for you (${skipped.length}):`);
+    for (const s of skipped) console.log(`  ${s.kind.padEnd(15)} ${s.file}  ${s.title}\n      ${s.reason}: ${s.why.replace(/`/g, '')}`);
+  }
+  if (!opts.dryRun && files.length) console.log('\nRun `npx mustfail run` again to see the new grades. Review the changes with `git diff` first.');
+}
+
+// `mustfail upload`: send the last report's grades to a mustfail cloud server.
+async function runUpload(opts) {
+  const { upload } = require('../lib/upload');
+  const reportFile = path.resolve(opts.out, 'report.json');
+  let report;
+  try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
+  try {
+    const r = await upload({ report, server: opts.server || process.env.MUSTFAIL_SERVER, key: opts.key || process.env.MUSTFAIL_UPLOAD_KEY, project: opts.project });
+    console.log(`Uploaded ${r.sent.report.results.length} tests to ${r.sent.project}${r.sent.git.branch ? ` (${r.sent.git.branch})` : ''}.${r.url ? ` ${r.url}` : ''}`);
+  } catch (e) { fail(e.message); }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.cmd || opts.cmd === 'help') { console.log(HELP); return; }
   if (opts.cmd === 'version') { console.log(require('../package.json').version); return; }
+  if (opts.cmd === 'fix') return runFix(opts);
+  if (opts.cmd === 'upload') return runUpload(opts);
   if (opts.cmd !== 'run') fail(`Unknown command: ${opts.cmd}\n\n${HELP}`);
 
   const configPath = findConfig(opts.config);
@@ -472,10 +516,15 @@ async function main() {
       if (merged.differed) console.log(`   ${merged.differed} of them came out differently the second time; the weaker result is counted (see the notes).`);
     }
     for (const r of graded.results) delete r.decidedBy;
+    // Phase 2: what to change in each test graded below strong. Reads the baseline only; grades stay as they are.
+    try { suggest(graded, plan, (faults && faults.rootDir) || process.cwd()); } catch (e) { console.log(`   Could not build fix suggestions: ${e.message}`); }
+    for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; delete r.emptyListSurvived; }
     const since = compare(previous, graded);
     if (since) graded.since = since;
     const meta = { when: new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', playwright: playwrightVersion,
-      seconds: Math.round((Date.now() - started) / 1000) };
+      seconds: Math.round((Date.now() - started) / 1000),
+      // Suggestion paths are relative to this folder (Playwright's rootDir), itself relative to here.
+      root: path.relative(process.cwd(), (faults && faults.rootDir) || process.cwd()) || '.' };
     fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
     writeHtml(files.html, graded, meta);
     printConsole(graded);

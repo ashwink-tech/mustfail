@@ -1,0 +1,9 @@
+{
+  "cart.spec.ts › cart page loads": "strong",
+  "cart.spec.ts › coupon can be entered": "strong",
+  "cart.spec.ts › no assertion at all": "strong",
+  "cart.spec.ts › shows cart items": "strong",
+  "cart.spec.ts › shows correct total": "strong",
+  "cart.spec.ts › checkout works": "strong",
+  "merged.spec.ts › custom fixture: total shown": "strong"
+}

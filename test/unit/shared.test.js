@@ -3,11 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { shapeOf, mergeShapes, appearsIn, endpointKey, isWrite, graphqlInfo, isAuthUrl, pathLabel } = require('../../lib/shared');
 
-test('shapeOf keeps scalars with their type, reads at most five rows, skips id-like keys', () => {
+test('shapeOf keeps scalars with their type, reads five rows whole and only the names of the rest, skips id-like keys', () => {
   const s = shapeOf({ items: Array.from({ length: 8 }, (_, i) => ({ id: i, name: `n${i}`, done: i % 2 === 0, total: i })) });
   assert.deepEqual(s.arrays, [{ path: ['items'], length: 8 }]);
   const names = s.leaves.filter(l => l.path[2] === 'name').map(l => l.value);
-  assert.deepEqual(names, ['n0', 'n1', 'n2', 'n3', 'n4']);
+  assert.deepEqual(names, ['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7']);
+  assert.deepEqual(s.leaves.filter(l => l.path[2] === 'total').map(l => l.value), [0, 1, 2, 3, 4], 'other fields: first five rows only');
   assert.ok(s.leaves.some(l => l.type === 'boolean' && l.path[2] === 'done'));
   assert.ok(!s.leaves.some(l => l.path[2] === 'id'));
 });
@@ -84,4 +85,13 @@ test('endpointKey folds generated ids that are neither numbers nor UUIDs', () =>
   // Long words and slugs without digits are path names, not ids.
   assert.equal(k('POST', 'http://app.test/api/bulkFindForValidation'), 'POST http://app.test/api/bulkFindForValidation');
   assert.equal(k('GET', 'http://app.test/blog/my-first-post-about-playwright'), 'GET http://app.test/blog/my-first-post-about-playwright');
+});
+
+test('shapeOf: a row far down a long list is still named, within its own budget', () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ name: `Credential ${i}`, type: 'notionApi', note: 'x'.repeat(10) }));
+  const s = shapeOf({ data: rows, meta: { title: 'All credentials' } });
+  assert.ok(s.leaves.some(l => l.value === 'Credential 250'), 'row 250 is named');
+  assert.ok(!s.leaves.some(l => l.value === 'Credential 900'), 'past the row cap');
+  assert.ok(s.leaves.some(l => l.value === 'All credentials'), 'fields after the list are not crowded out');
+  assert.ok(!s.leaves.some(l => l.path[1] === 250 && l.path[2] === 'type'), 'only naming fields in tail rows');
 });

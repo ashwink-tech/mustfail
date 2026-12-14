@@ -1,6 +1,68 @@
 # Changelog
 
-## Unreleased
+## Unreleased (phase 2: fix suggestions)
+
+- **A locator that names a value is a check of it.** `toBeVisible()` on `filter({ hasText: 'X' })`,
+  `getByText('X')` or `{ name: 'X' }` fails when X is wrong, so it now links the test to X and plans a fault on
+  it. Negated and hidden checks stay weak links: they hold once the row is gone.
+- **Rows past the first five keep their names** (`name`, `title`, `label` and the like, up to 400 rows), so a
+  row far down a long list, such as one other tests left in a shared database or one just added at the end,
+  can still be linked. Found on n8n, where a correct credential check was graded "no data check".
+- **Contexts a test opens itself are measured.** A test that calls `browser.newContext()` (to sign in a
+  second user, say), in its body or in a fixture, used to come out not measurable. Its contexts are now
+  recorded and faulted like the one Playwright gives it. Found on n8n, whose `start.withNewUser()` does this.
+- **Fix suggestions no longer hard-code values made fresh by each run.** The baseline runs twice; a value only
+  one run showed (a random suffix from `nanoid()`, a timestamp) is checked through the test's own variable
+  (`` const name = `My account ${nanoid()}` `` is found by its literal prefix), or not suggested at all. An
+  element found by such a value is not used as a place to check another one.
+- **Fix suggestions no longer hard-code generated ids.** A value or test id holding a nanoid-style token
+  (`1CNIcaZgPDGl2XVfos9Zg`) is treated like a timestamp, even when both runs showed it (leftover data from
+  another test, on a database that is not reset between tests).
+- **Config text is not suggested as data,** in either kind of value check: licence and plan, roles and role
+  names (`globalRole.displayName`), types, versions, translations and any static `.json` file, unless the test
+  created the value. A lone lowercase word (`credential`) matches only an element whose whole text it is.
+- **Snippets reach the page the way the test's fixture does elsewhere** (`n8n.page`), when the test itself
+  never names its page, instead of a bare `page` it doesn't have.
+- **A label handle must be unique on the page,** hidden fields included, as `getByLabel` is strict.
+- **No "plain Error" advice for a Playwright call's own error** (`page.waitForRequest: Target page closed`),
+  and a suggestion with no code shows its line as context, not as a line to delete.
+- **Fix suggestions.** Each test graded below strong gets up to two changes to make, built from what the
+  baseline run saw. A suggestion never changes a grade. Shown in the terminal (`fix:`), in the HTML report and
+  in `report.json` (`results[].suggestions`). There are three kinds:
+  - **Check the value:** a `toBeVisible()` whose element showed a response value becomes `toContainText(value)`
+    on the same locator, shown as the source line before and after.
+  - **Check the save:** a test that stayed green when its own write failed gets a `waitForResponse` and an
+    `ok()` check.
+  - **Add a check:** a response value the page showed in an element with a test id or id, which no assertion
+    checks, gets a `toHaveText` or `toContainText` line.
+- **More baseline recording, baseline only:**
+  - the locator and call site of each passing locator assertion;
+  - up to 300 short texts the page shows when a test body ends, each with a stable locator where there is one.
+- **Write-gated tests:** these get the line they stopped on rewritten:
+  - a timed-out `waitFor` becomes an `expect`;
+  - a `waitForResponse` that only matches success gets an explicit `ok()` check;
+  - a plain `Error` from a helper is pointed at.
+
+  Fault runs record `errorAt` and `errorFrames` for this.
+- **Page variable:** snippets use the test's own page expression (`pageManager.page`, `tasksPage.page`).
+- **Save responses:** these are recorded apart from read shapes, so the row a save created can be suggested.
+- **More locators:** form fields by label or placeholder (`toHaveValue`), and containers by role.
+- **`mustfail fix`:** applies the last run's suggestions that need no judgment (`--dry-run` to preview).
+  - Lines are rewritten in place only if they still read as they did during the run, and each suggestion is
+    applied whole or not at all.
+  - Checks are added at the end of the test.
+  - Anything else, like where a save starts, is listed for you.
+  - The e2e step `cart-autofix` runs it on a fresh copy of cart, and all 7 tests must come out strong.
+- **More suggestions:** a checkbox test whose save failed unnoticed gets a reload check. A test that passes on
+  an empty list gets `not.toHaveCount(0)`. Table cells without a handle are found through their row.
+- **`mustfail upload`:** sends the last run's grades to a mustfail cloud dashboard (`--server`, `--key`, or
+  `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`). It sends only test names, files, grades, reasons, notes, the kinds of
+  fix suggestions, and the git branch and commit. It never sends response samples or suggestion code. Off unless
+  called.
+- **New example:** `examples/cart-fixed` is the cart example with every suggestion applied. The e2e run checks
+  that each suggested line appears there exactly as printed and that all of its tests come out strong.
+
+## 0.1.0-alpha.43
 
 - Fixed: an interactive run (in a terminal, without `--yes`) crashed right after printing the plan with `ReferenceError: Cannot access 'confirm' before initialization`, local or remote target alike. A variable added for the second look in alpha.39 shadowed the prompt. Runs with `--yes`, and all CI runs, were not affected. A unit test now drives the CLI to the prompt.
 

@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** mustfail makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder.
+**Network:** `mustfail run` makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name.
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets.
 
@@ -50,6 +50,30 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 | **Write-gated** | Stops when its own write fails, but only because a click or wait timed out. It waits for the save, and no assertion checks the result. If that write is only setup, the grade tells you little about what the test is for |
 | **Unproven** | Needs the data (fails when it's gone), but no assertion mustfail can read ties to its values, and changing them didn't make it fail |
 | **Not measurable** | Fails or flakes without faults, is marked `test.fail()` (a known open bug), makes no API calls in the browser, checks data it mocks itself, mocks a 4xx/5xx itself, or its key fault runs broke in setup for a reason the fault can't explain (see below) |
+
+## Fix suggestions
+
+Each test graded below strong comes with up to two changes, built from what the page actually showed:
+
+```
+DECORATIVE: Stays green when the app is broken
+  cart.spec.ts:2  cart page loads
+      Stayed green with every API call failing (3 calls failed).
+      fix: The page showed '42.00' (total in GET /api/cart) and no assertion checks it.
+        await expect(page.locator('#total')).toHaveText('42.00');
+UNPROVEN: Notices an outage; nothing more could be tested
+  cart.spec.ts:6  shows cart items
+      fix: cart.spec.ts:8 only checks that the element is there. It showed 'Beans', which is items[*].name in GET /api/cart. Check the value instead.
+        - await expect(page.getByRole('listitem').first()).toBeVisible();
+        + await expect(page.getByRole('listitem').first()).toContainText('Beans');
+```
+
+Paste the change, or let `npx mustfail fix` apply the ones that need no judgment (it rewrites a line only if
+it still reads as it did during the run, and lists the rest for you), then run mustfail again to see
+whether the test is now strong. Suggestions never change a grade.
+They name an element only when it has a test id or an id. The "check the save" snippet uses `page`, so
+change it to your page object's page where needed. `examples/cart-fixed` is the cart example with every
+suggestion applied, and all of its tests come out strong.
 
 ## How it works
 
@@ -119,7 +143,7 @@ CI has no terminal, so mustfail skips the prompt anyway; `--yes` makes that expl
 - **mustfail only sees tests that get `test` from your own files.** It can't reach a `test` that comes from a package in `node_modules` (a shared fixtures package), a browser context the test creates itself (`browser.newContext()`), or API-only tests. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
 - **ES-module projects need Node 20.6 or newer.** mustfail redirects projects with `"type": "module"` or an `.mjs`/`.mts` config through a Node loader hook (`module.register`), and CommonJS projects through a `--require` hook.
-- **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`, and tests that create their own browser context.
+- **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`. A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
 - **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
 - **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. Booleans outside lists, or in lists with neither sign, stay as they are.
 - **mustfail reads the first five rows of a list** for matching. A row your test creates far down a long list won't link to its assertion.

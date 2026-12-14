@@ -13,7 +13,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'mustfail.js');
 const EXPECTED = path.join(__dirname, 'expected');
-const EXAMPLES = ['tasks', 'tasks-esm', 'cart', 'cart-odd'];
+const EXAMPLES = ['tasks', 'tasks-esm', 'cart', 'cart-odd', 'cart-fixed', 'cart-autofix'];
 const os = require('os');
 
 // tasks-esm is the tasks app as an ES-module project: same specs, page objects and server, on its own port.
@@ -48,6 +48,47 @@ function syncOdd() {
   if (!config.includes('maxFailures')) throw new Error('cart config changed: update syncOdd in test/e2e.js');
   fs.writeFileSync(path.join(ODD_DIR, 'playwright.config.ts'), config);
   fs.rmSync(ODD_OUT, { recursive: true, force: true });
+}
+
+// cart-fixed is the cart app with mustfail's fix suggestions applied (only its cart.spec.ts is its own).
+// Every test in it must come out strong, and every line mustfail suggests for cart must appear in it
+// exactly as printed: a suggestion that does not make its test strong fails this check.
+const FIXED_DIR = path.join(ROOT, 'examples', 'cart-fixed');
+function syncFixed() {
+  const src = path.join(ROOT, 'examples', 'cart');
+  for (const f of ['package.json', 'server.js', 'playwright.config.ts']) fs.copyFileSync(path.join(src, f), path.join(FIXED_DIR, f));
+  fs.copyFileSync(path.join(src, 'tests', 'merged.spec.ts'), path.join(FIXED_DIR, 'tests', 'merged.spec.ts'));
+  const nm = path.join(FIXED_DIR, 'node_modules');
+  if (!fs.existsSync(nm)) fs.symlinkSync(path.join(src, 'node_modules'), nm, 'junction');
+}
+// cart-autofix: the cart example as it is, plus cart's last report, put through `mustfail fix`.
+// Every test must then come out strong: the fixer applied the suggestions correctly, unaided.
+// Nothing in it is checked in; it is rebuilt from cart each time, after cart has run.
+const AUTOFIX_DIR = path.join(ROOT, 'examples', 'cart-autofix');
+function syncAutofix() {
+  const src = path.join(ROOT, 'examples', 'cart');
+  fs.rmSync(AUTOFIX_DIR, { recursive: true, force: true });
+  fs.mkdirSync(path.join(AUTOFIX_DIR, 'tests'), { recursive: true });
+  fs.mkdirSync(path.join(AUTOFIX_DIR, '.mustfail'), { recursive: true });
+  for (const f of ['package.json', 'server.js', 'playwright.config.ts']) fs.copyFileSync(path.join(src, f), path.join(AUTOFIX_DIR, f));
+  for (const f of fs.readdirSync(path.join(src, 'tests'))) fs.copyFileSync(path.join(src, 'tests', f), path.join(AUTOFIX_DIR, 'tests', f));
+  fs.symlinkSync(path.join(src, 'node_modules'), path.join(AUTOFIX_DIR, 'node_modules'), 'junction');
+  fs.copyFileSync(path.join(src, '.mustfail', 'report.json'), path.join(AUTOFIX_DIR, '.mustfail', 'report.json'));
+  const res = spawnSync(process.execPath, [BIN, 'fix'], { cwd: AUTOFIX_DIR, encoding: 'utf8' });
+  if (res.status !== 0) throw new Error(`mustfail fix exited ${res.status}: ${res.stdout}${res.stderr}`);
+  return (res.stdout.match(/^  applied /gm) || []).length;
+}
+
+// Lines of cart's suggestions missing from cart-fixed's spec (comments and placeholders aside).
+function unappliedSuggestions() {
+  const report = JSON.parse(fs.readFileSync(path.join(ROOT, 'examples', 'cart', '.mustfail', 'report.json'), 'utf8'));
+  const fixed = fs.readFileSync(path.join(FIXED_DIR, 'tests', 'cart.spec.ts'), 'utf8');
+  const missing = [];
+  for (const r of report.results) for (const s of r.suggestions || []) for (const line of s.code.split('\n')) {
+    if (line.trim().startsWith('//')) continue;
+    if (!fixed.includes(line.trim())) missing.push(`  ${r.title}: ${line.trim()}`);
+  }
+  return missing;
 }
 
 // The grade of every test, keyed by file:line and title (stable across runs).
@@ -114,9 +155,15 @@ function main() {
   const extra = (process.env.MUSTFAIL_E2E_ARGS || '').split(' ').filter(Boolean);
   if (todo.includes('tasks-esm')) syncEsm();
   if (todo.includes('cart-odd')) syncOdd();
+  if (todo.includes('cart-fixed')) syncFixed();
   fs.mkdirSync(EXPECTED, { recursive: true });
   let failed = 0;
   for (const name of todo) {
+    // cart-autofix is built from cart's report, so it runs after cart (in this run or an earlier one).
+    if (name === 'cart-autofix') {
+      try { console.log(`     cart-autofix: mustfail fix applied ${syncAutofix()} suggestion(s)`); }
+      catch (e) { failed++; console.log(`FAIL cart-autofix: ${e.message}`); continue; }
+    }
     const r = runExample(name, extra);
     if (r.error) { failed++; console.log(`FAIL ${name}: ${r.error}`); continue; }
     const file = path.join(EXPECTED, `${name}.json`);
@@ -140,6 +187,12 @@ function main() {
       for (const k of Object.keys(want)) if (want[k] !== r.grades[k]) console.log(explain(r.out, k));
     }
     else console.log(`ok   ${name}: ${Object.keys(want).length} tests match (${r.secs}s)`);
+  }
+  // Run after cart, so its report holds this run's suggestions.
+  if (todo.includes('cart-fixed') && todo.includes('cart')) {
+    const missing = unappliedSuggestions();
+    if (missing.length) { failed++; console.log(`FAIL cart-fixed: ${missing.length} suggested line(s) for cart are not in examples/cart-fixed/tests/cart.spec.ts\n${missing.join('\n')}`); }
+    else console.log('ok   cart-fixed: every line suggested for cart is applied there');
   }
   process.exit(failed ? 1 : 0);
 }
