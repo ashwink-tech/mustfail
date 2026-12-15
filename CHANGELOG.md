@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (phase 2: fix suggestions)
+## 0.1.0-alpha.44 (phase 2: fix suggestions)
 
 - **A locator that names a value is a check of it.** `toBeVisible()` on `filter({ hasText: 'X' })`,
   `getByText('X')` or `{ name: 'X' }` fails when X is wrong, so it now links the test to X and plans a fault on
