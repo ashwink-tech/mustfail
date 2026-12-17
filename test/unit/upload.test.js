@@ -1,6 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { upload, _internal: { trim, gitInfo } } = require('../../lib/upload');
 
 const REPORT = { meta: { when: '2026-12-06 01:00 UTC', playwright: '1.62.0', seconds: 300, root: 'tests' },
@@ -17,6 +20,20 @@ test('trim: names, grades and suggestion kinds only, never suggestion code or va
 test('gitInfo: the CI provider variables win over git', () => {
   assert.deepEqual(gitInfo({ GITHUB_ACTIONS: 'true', GITHUB_HEAD_REF: 'feature/x', GITHUB_SHA: 'abc123' }, '/nonexistent'), { branch: 'feature/x', commit: 'abc123', ci: 'github' });
   assert.deepEqual(gitInfo({ GITLAB_CI: 'true', CI_COMMIT_REF_NAME: 'main', CI_COMMIT_SHA: 'def' }, '/nonexistent'), { branch: 'main', commit: 'def', ci: 'gitlab' });
+});
+
+test('gitInfo: on a GitHub pull request, the head commit comes from the event file, not the merge commit', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mustfail-event-'));
+  const event = path.join(dir, 'event.json');
+  const head = 'a'.repeat(40);
+  fs.writeFileSync(event, JSON.stringify({ pull_request: { number: 12, head: { sha: head, ref: 'feature/x' } } }));
+  const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: event, GITHUB_HEAD_REF: 'feature/x', GITHUB_SHA: 'b'.repeat(40) };
+  assert.deepEqual(gitInfo(env, '/nonexistent'), { branch: 'feature/x', commit: 'b'.repeat(40), ci: 'github', head });
+  assert.equal(gitInfo({ ...env, GITHUB_EVENT_NAME: 'push' }, '/nonexistent').head, undefined, 'a push has no pull request');
+  assert.equal(gitInfo({ ...env, GITHUB_EVENT_PATH: path.join(dir, 'missing.json') }, '/nonexistent').head, undefined);
+  fs.writeFileSync(event, '{ not json');
+  assert.equal(gitInfo(env, '/nonexistent').head, undefined, 'a broken event file is ignored, not fatal');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('upload: posts to /api/v1/runs with the key, and reports a refusal plainly', async () => {

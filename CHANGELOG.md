@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`mustfail upload` sends the pull request's head commit** (`git.head`) on GitHub Actions `pull_request`
+  runs, read from the event file. `GITHUB_SHA` there is a merge commit GitHub makes for the run, so mustfail
+  cloud needs the head to put its check on the commit the pull request shows. Nothing else changes: other CI
+  providers and push runs send what they sent before.
+
 ## 0.1.0-alpha.44 (phase 2: fix suggestions)
 
 - **A locator that names a value is a check of it.** `toBeVisible()` on `filter({ hasText: 'X' })`,
