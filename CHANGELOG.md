@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.45 (GitHub App: pull request head commit)
 
 - **`mustfail upload` sends the pull request's head commit** (`git.head`) on GitHub Actions `pull_request`
   runs, read from the event file. `GITHUB_SHA` there is a merge commit GitHub makes for the run, so mustfail
