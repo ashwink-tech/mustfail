@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.46 (trial notice)
 
 - **`mustfail upload` prints the server's notice**, such as a free trial on mustfail cloud that ends in a
   few days. On GitHub Actions it is a warning annotation, so it shows on the run's summary page.
