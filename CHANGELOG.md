@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`mustfail upload` prints the server's notice**, such as a free trial on mustfail cloud that ends in a
+  few days. On GitHub Actions it is a warning annotation, so it shows on the run's summary page.
+
 ## 0.1.0-alpha.45 (GitHub App: pull request head commit)
 
 - **`mustfail upload` sends the pull request's head commit** (`git.head`) on GitHub Actions `pull_request`
