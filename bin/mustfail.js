@@ -358,13 +358,15 @@ function runFix(opts) {
 
 // `mustfail upload`: send the last report's grades to a mustfail cloud server.
 async function runUpload(opts) {
-  const { upload } = require('../lib/upload');
+  const { upload, noticeLine } = require('../lib/upload');
   const reportFile = path.resolve(opts.out, 'report.json');
   let report;
   try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
   try {
     const r = await upload({ report, server: opts.server || process.env.MUSTFAIL_SERVER, key: opts.key || process.env.MUSTFAIL_UPLOAD_KEY, project: opts.project });
     console.log(`Uploaded ${r.sent.report.results.length} tests to ${r.sent.project}${r.sent.git.branch ? ` (${r.sent.git.branch})` : ''}.${r.url ? ` ${r.url}` : ''}`);
+    const notice = noticeLine(r);
+    if (notice) console.log(notice);
   } catch (e) { fail(e.message); }
 }
 

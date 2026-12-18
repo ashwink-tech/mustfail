@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { upload, _internal: { trim, gitInfo } } = require('../../lib/upload');
+const { upload, noticeLine, _internal: { trim, gitInfo } } = require('../../lib/upload');
 
 const REPORT = { meta: { when: '2026-12-06 01:00 UTC', playwright: '1.62.0', seconds: 300, root: 'tests' },
   results: [{ key: 'chromium › a.spec.ts › t', title: 't', file: 'a.spec.ts', line: 3, grade: 'decorative', reason: 'r', notes: ['n'],
@@ -47,4 +47,13 @@ test('upload: posts to /api/v1/runs with the key, and reports a refusal plainly'
   const refused = async () => ({ ok: false, status: 402, statusText: 'Payment Required', json: async () => ({ error: 'The Free plan keeps 1 project' }) });
   await assert.rejects(upload({ report: REPORT, server: 'http://x', key: 'k', project: 'p', env: {}, cwd: '/nonexistent', fetchImpl: refused }), /Upload refused \(402\): The Free plan keeps 1 project/);
   await assert.rejects(upload({ report: REPORT, server: '', key: 'k', env: {}, fetchImpl: ok }), /No server/);
+});
+
+test('noticeLine: the notice from the server is printed, as a warning annotation on GitHub Actions', () => {
+  const out = { notice: 'The mustfail cloud free trial ends in 2 days (2027-01-01).\nUpgrade at https://x/settings#billing' };
+  assert.equal(noticeLine(out, {}), 'Note: The mustfail cloud free trial ends in 2 days (2027-01-01). Upgrade at https://x/settings#billing');
+  assert.match(noticeLine(out, { GITHUB_ACTIONS: 'true' }), /^::warning title=mustfail cloud::The mustfail cloud free trial ends in 2 days/);
+  assert.equal(noticeLine({}, {}), null);
+  assert.equal(noticeLine({ notice: 42 }, {}), null);
+  assert.equal(noticeLine(null, {}), null);
 });
