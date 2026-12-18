@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.47 (example data)
+
+- Docs, code comments and unit-test fixtures use neutral example data. No behaviour change.
+
 ## 0.1.0-alpha.46 (trial notice)
 
 - **`mustfail upload` prints the server's notice**, such as a free trial on mustfail cloud that ends in a
