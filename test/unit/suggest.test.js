@@ -159,14 +159,14 @@ const tmpSuite = files => {
   for (const [f, src] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), src); }
   return dir;
 };
-const ATTR_SPEC = `import { test, expect } from '../src/fixtures';
-test('rename a project', async ({ pageManager }) => {
-  const { projectsPage } = pageManager;
-  const attrs = projectsPage.editPanel;
-  await attrs.saveButton.click();
-  await attrs.successToast.waitFor({ state: 'visible', timeout: WAITS.SHORT });
-  await pageManager.page.reload();
-  await expect(pageManager.page.getByRole('heading')).toBeVisible();
+const PAGE_SPEC = `import { test, expect } from '../src/fixtures';
+test('rename a project', async ({ app }) => {
+  const { projectsPage } = app;
+  const panel = projectsPage.editPanel;
+  await panel.saveButton.click();
+  await panel.successToast.waitFor({ state: 'visible', timeout: WAITS.SHORT });
+  await app.page.reload();
+  await expect(app.page.getByRole('heading')).toBeVisible();
 });
 test('with page', async ({ page }) => {
   const savePayloadPromise = page.waitForResponse(
@@ -188,18 +188,18 @@ const HELPER = `export async function retry() {
 `;
 
 test('pageExpr: the page fixture, the expression the test uses, or the page object', () => {
-  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
-  assert.equal(pageExpr({ file: 'a.spec.ts', line: 2 }, dir), 'pageManager.page');
+  const dir = tmpSuite({ 'a.spec.ts': PAGE_SPEC });
+  assert.equal(pageExpr({ file: 'a.spec.ts', line: 2 }, dir), 'app.page');
   assert.equal(pageExpr({ file: 'a.spec.ts', line: 10 }, dir), 'page');
   assert.equal(pageExpr({ file: 'a.spec.ts', line: 18 }, dir), 'tasksPage.page');
   assert.equal(pageExpr({ file: 'missing.ts', line: 1 }, dir), 'page');
 });
 
 test('stopFix: a timed-out waitFor becomes an expect, options kept', () => {
-  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  const dir = tmpSuite({ 'a.spec.ts': PAGE_SPEC });
   const f = stopFix({ at: 'a.spec.ts:6', kind: 'action', error: 'TimeoutError: proxy.waitFor: Timeout 10000ms exceeded.' }, dir);
-  assert.equal(f.before, "await attrs.successToast.waitFor({ state: 'visible', timeout: WAITS.SHORT });");
-  assert.equal(f.code, 'await expect(attrs.successToast).toBeVisible({ timeout: WAITS.SHORT });');
+  assert.equal(f.before, "await panel.successToast.waitFor({ state: 'visible', timeout: WAITS.SHORT });");
+  assert.equal(f.code, 'await expect(panel.successToast).toBeVisible({ timeout: WAITS.SHORT });');
 });
 
 test('stopFix: waitFor states and bare waitFor', () => {
@@ -210,7 +210,7 @@ test('stopFix: waitFor states and bare waitFor', () => {
 });
 
 test('stopFix: a waitForResponse that only matches success loses ok() and gains an assertion', () => {
-  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  const dir = tmpSuite({ 'a.spec.ts': PAGE_SPEC });
   const f = stopFix({ at: 'a.spec.ts:11', kind: 'action', error: 'TimeoutError: page.waitForResponse: Timeout 30000ms exceeded' }, dir);
   assert.equal(f.at, 'a.spec.ts:12');
   assert.equal(f.before, "(resp) => (resp.request().postData() ?? '').includes('ProjectUpdate') && resp.ok(),");
@@ -219,7 +219,7 @@ test('stopFix: a waitForResponse that only matches success loses ok() and gains 
 });
 
 test('stopFix: a page-object frame is used when the first frame has nothing to rewrite', () => {
-  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC, 'src/pages/p.ts': 'class P {\n  async save() {\n    await this.successToast.waitFor({ timeout: 15000 });\n  }\n}\n' });
+  const dir = tmpSuite({ 'a.spec.ts': PAGE_SPEC, 'src/pages/p.ts': 'class P {\n  async save() {\n    await this.successToast.waitFor({ timeout: 15000 });\n  }\n}\n' });
   const f = stopFix({ at: 'a.spec.ts:5', frames: ['src/pages/p.ts:3', 'a.spec.ts:5'] }, dir);
   assert.equal(f.at, 'src/pages/p.ts:3');
   assert.equal(f.code, 'await expect(this.successToast).toBeVisible({ timeout: 15000 });');
@@ -239,7 +239,7 @@ test('matchRequest: GraphQL by operation name, REST by path and method', () => {
 
 test('candidateLeaves: a save response is the test data, first, without ids or timestamps', () => {
   const save = { key: 'POST https://api.test/#ProjectCreate', write: true,
-    writeShape: require('../../lib/shared').shapeOf({ data: { projectCreate: { id: '9f1c2b7e4a3d4e5f8a9b', name: 'Project-1765', createdAt: '2026-12-05T09:00:00Z', type: 'Text' } } }) };
+    writeShape: require('../../lib/shared').shapeOf({ data: { projectCreate: { id: '9f1c2b7e4a3d4e5f8a9b', name: 'Project-1765', createdAt: '2026-12-05T09:00:00Z', status: 'Active' } } }) };
   const leaves = candidateLeaves([cart(), save], new Map());
   assert.equal(leaves[0].value, 'Project-1765');
   assert.ok(leaves[0].created && leaves[0].saved);
@@ -254,11 +254,11 @@ test('fixInputs: a form field filled from the API is checked with toHaveValue', 
 });
 
 test('suggest: write-gated gets the stop rewritten, with the test\'s page expression in snippets', () => {
-  const dir = tmpSuite({ 'a.spec.ts': ATTR_SPEC });
+  const dir = tmpSuite({ 'a.spec.ts': PAGE_SPEC });
   const r = { ...result('write-gated'), file: 'a.spec.ts', line: 2, stoppedAt: { at: 'a.spec.ts:6', kind: 'action', error: 'TimeoutError' } };
   suggest({ results: [r] }, plan({ shown: [{ ...shownFix, created: true }] }), dir);
   assert.equal(r.suggestions[0].kind, 'assert-not-wait');
-  assert.equal(r.suggestions[1].code, "await expect(pageManager.page.locator('#total')).toHaveText('42.00');");
+  assert.equal(r.suggestions[1].code, "await expect(app.page.locator('#total')).toHaveText('42.00');");
 });
 
 // ---- GraphQL apps and stamped names ----
@@ -270,7 +270,7 @@ const gql = (op, body, { write = false, late = [] } = {}) => {
 };
 
 test('stampVar: the variable a Date.now() value was built from', () => {
-  const dir = tmpSuite({ 'j.spec.ts': "test('t', async ({ pageManager }) => {\n  const originalName = `Project-${Date.now()}`;\n  const updatedName = 'Updated-' + Date.now();\n});\n" });
+  const dir = tmpSuite({ 'j.spec.ts': "test('t', async ({ app }) => {\n  const originalName = `Project-${Date.now()}`;\n  const updatedName = 'Updated-' + Date.now();\n});\n" });
   const r = { file: 'j.spec.ts', line: 1 };
   assert.equal(stampVar('Updated-1796486857024', r, dir), 'updatedName');
   assert.equal(stampVar('Project-1796486857024', r, dir), 'originalName');
@@ -302,17 +302,17 @@ test('candidateLeaves: a save that returns an existing row did not create it', (
 
 test('suggest: a stamped value uses the variable; a locator built from it gets no value check', () => {
   const dir = tmpSuite({ 'j.spec.ts': [
-    "test('update a project', async ({ pageManager }) => {",
+    "test('update a project', async ({ app }) => {",
     '  const draft1 = `Draft1-${Date.now()}`;',
     '  const updatedName = `Updated-${Date.now()}`;',
-    '  await expect(attrs.getProjectRow(draft1)).toBeVisible();',
-    '  await expect(attrs.table).toBeVisible();',
+    '  await expect(panel.getProjectRow(draft1)).toBeVisible();',
+    '  await expect(panel.table).toBeVisible();',
     '});', ''].join('\n') });
   const r = { ...result('write-gated'), file: 'j.spec.ts', line: 1 };
   const up = (at, value) => ({ at, loc: 'x', from: 'toBeVisible', to: 'toContainText', value, endpoint: 'POST https://api.test/#ProjectCreate', path: ['data', 'name'] });
   suggest({ results: [r] }, plan({ upgrades: [up('j.spec.ts:4', 'Draft1-1796486871330'), up('j.spec.ts:5', 'Updated-1796486857024')] }), dir);
   assert.equal(r.suggestions.length, 1);
-  assert.equal(r.suggestions[0].code, 'await expect(attrs.table).toContainText(updatedName);');
+  assert.equal(r.suggestions[0].code, 'await expect(panel.table).toContainText(updatedName);');
 });
 
 test('stopFix: a plain Error names the caller outside the helper file', () => {
@@ -410,7 +410,7 @@ test('fixInputs: a value shown in a row is found through the row, never by itsel
 
 test('locArg: a row named by a stamped value uses the test variable, or the suggestion is dropped', () => {
   const { _internal: { locArg } } = require('../../lib/suggest');
-  const dir = tmpSuite({ 'c.spec.ts': "test('t', async ({ pageManager }) => {\n  const itemName = `item_${Date.now()}_${rand()}`;\n});\n" });
+  const dir = tmpSuite({ 'c.spec.ts': "test('t', async ({ app }) => {\n  const itemName = `item_${Date.now()}_${rand()}`;\n});\n" });
   const r = { file: 'c.spec.ts', line: 1 };
   assert.equal(locArg("getByRole('row').filter({ hasText: 'item_1796521629158_02i09o' })", r, dir), "getByRole('row').filter({ hasText: itemName })");
   assert.equal(locArg("getByRole('row').filter({ hasText: 'tmp_1796521629739_99swli' })", r, dir), null);
@@ -419,7 +419,7 @@ test('locArg: a row named by a stamped value uses the test variable, or the sugg
 
 test('locArg: a locator with a line break in its text is dropped', () => {
   const { _internal: { locArg } } = require('../../lib/suggest');
-  assert.equal(locArg("getByRole('row').filter({ hasText: 'Open Tasks (In %)\nAccuracy' })", { file: 'x', line: 1 }, '/nonexistent'), null);
+  assert.equal(locArg("getByRole('row').filter({ hasText: 'Open Tasks (In %)\nShare' })", { file: 'x', line: 1 }, '/nonexistent'), null);
 });
 
 test('stopFix: a click that hung on a success-only toast gets an assertion before it (bulletproof-react)', () => {
