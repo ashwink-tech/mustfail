@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** `mustfail run` makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name.
+**Network:** `mustfail run` makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets.
 
@@ -136,7 +136,17 @@ Read a first report and agree with it before you gate a build on grades. Then, i
   with: { name: mustfail-report, path: .mustfail/report.html }
 ```
 
-CI has no terminal, so mustfail skips the prompt anyway; `--yes` makes that explicit. A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or on pull requests that touch tests, not on every push.
+CI has no terminal, so mustfail skips the prompt anyway; `--yes` makes that explicit.
+
+To send runs to a mustfail cloud dashboard, add `npx mustfail upload` after the run. The dashboard splits grades by who last changed each test, and by whether that commit had an AI co-author (a `Co-authored-by` trailer from Claude, Copilot, Cursor and the like). That needs the git history, which `actions/checkout` leaves out by default:
+
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+# ... npx mustfail run ...
+- run: npx mustfail upload --server https://app.mustfail.com --key "$MUSTFAIL_UPLOAD_KEY"
+  env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
+``` A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or on pull requests that touch tests, not on every push.
 
 ## Limits today
 

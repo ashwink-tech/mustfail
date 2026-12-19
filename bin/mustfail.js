@@ -18,10 +18,11 @@ const HELP = `mustfail: find Playwright tests that stay green when the app is br
 Usage:
   npx mustfail run [options] [-- <extra playwright test args>]
   npx mustfail fix [--dry-run] [-o <dir>]   Apply the last run's fix suggestions that need no judgment
-  npx mustfail upload --server <url> --key <key> [--project <name>] [-o <dir>]
+  npx mustfail upload --server <url> --key <key> [--project <name>] [--no-authors] [-o <dir>]
                                             Send the last run's grades to a mustfail cloud dashboard
-                                            (names, grades, reasons, git branch and commit; never
-                                            response samples). Also MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY.
+                                            (names, grades, reasons, git branch and commit, and who last
+                                            changed each test by git blame; never response samples or
+                                            email addresses). Also MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY.
 
 Options:
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
@@ -78,6 +79,7 @@ function parseArgs(argv) {
     else if (a === '--server') opts.server = value(++i, a);
     else if (a === '--key') opts.key = value(++i, a);
     else if (a === '--project') opts.project = value(++i, a);
+    else if (a === '--no-authors') opts.authors = false;
     else if (a === '-h' || a === '--help') opts.cmd = 'help';
     else fail(`Unknown option: ${a}\n\n${HELP}`);
   }
@@ -363,7 +365,8 @@ async function runUpload(opts) {
   let report;
   try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
   try {
-    const r = await upload({ report, server: opts.server || process.env.MUSTFAIL_SERVER, key: opts.key || process.env.MUSTFAIL_UPLOAD_KEY, project: opts.project });
+    const r = await upload({ report, server: opts.server || process.env.MUSTFAIL_SERVER, key: opts.key || process.env.MUSTFAIL_UPLOAD_KEY, project: opts.project, authors: opts.authors !== false });
+    if (r.authors) console.log(r.authors);
     console.log(`Uploaded ${r.sent.report.results.length} tests to ${r.sent.project}${r.sent.git.branch ? ` (${r.sent.git.branch})` : ''}.${r.url ? ` ${r.url}` : ''}`);
     const notice = noticeLine(r);
     if (notice) console.log(notice);
