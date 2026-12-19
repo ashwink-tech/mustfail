@@ -101,5 +101,7 @@ test('upload: sends author names and AI tools, never addresses; --no-authors and
   await upload({ report, server: 'https://cloud.test', key: 'mfu_x', env, cwd: dir, fetchImpl, authors: false });
   await upload({ report, server: 'https://cloud.test', key: 'mfu_x', env: { ...env, MUSTFAIL_NO_AUTHORS: '1' }, cwd: dir, fetchImpl });
   for (const body of sent.slice(1)) assert.ok(body.report.results.every(x => x.author === undefined));
+  await upload({ report, server: 'https://cloud.test', key: 'mfu_x', env: { ...env, MUSTFAIL_NO_AUTHORS: '0' }, cwd: dir, fetchImpl });
+  assert.equal(sent[3].report.results[0].author, 'Asha Rao', 'MUSTFAIL_NO_AUTHORS=0 leaves authors on');
   fs.rmSync(dir, { recursive: true, force: true });
 });
