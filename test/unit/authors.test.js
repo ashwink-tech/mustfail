@@ -56,7 +56,7 @@ test('authorsOf: the newest commit on a test\'s lines, with the AI tool from its
 test('authorsOf: a shallow clone leaves out lines it has no history for, and says so', () => {
   const dir = repo();
   const shallow = fs.mkdtempSync(path.join(os.tmpdir(), 'mustfail-shallow-'));
-  run(shallow, ['clone', '-q', '--depth', '1', `file://${dir}`, 'c']);
+  run(shallow, ['clone', '-q', '--depth', '1', require('url').pathToFileURL(dir).href, 'c']);
   const { found, missing } = authorsOf(RESULTS, { cwd: path.join(shallow, 'c'), root: 'tests' });
   assert.equal(found.size, 0, 'every line blames to the one commit the clone has');
   assert.equal(missing, 'shallow');
