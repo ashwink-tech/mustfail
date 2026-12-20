@@ -456,8 +456,9 @@ async function main() {
 
     const ran = baseline.rows.filter(r => r.status !== 'skipped' && !(baseline.setupProjects || []).includes(r.project));
     if (ran.length && !ran.some(r => r.traffic)) {
-      console.log('Note: mustfail saw no test using its `test` object, so it could record nothing. It hooks `@playwright/test` imports in your own files; ' +
-        'tests whose `test` comes from a package in node_modules, that create their own browser context, or that never open a page are out of its reach.');
+      console.log('Note: mustfail saw no test using its `test` object, so it could record nothing. It hooks `@playwright/test` imports in your own files ' +
+        'and in shared fixtures packages; tests that create their own browser context, never open a page, or get `test` from a package while ' +
+        'MUSTFAIL_HOOK_PACKAGES=0 is set are out of its reach.');
     } else if (ran.some(r => r.traffic && r.traffic.noBodyTracking)) {
       console.log(`Note: this Playwright version (${playwrightVersion}) changed an internal mustfail uses to tell a test's body from its setup and teardown. ` +
         'Faults will also apply during setup and teardown, and setup writes count as the test\'s own. Please report this.');
