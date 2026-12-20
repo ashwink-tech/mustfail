@@ -113,11 +113,14 @@ function findConfig(explicit) {
   fail('No playwright.config found in this folder. Run from your project root or pass --config.');
 }
 
-// The hook that redirects @playwright/test: --require for CommonJS, plus an ESM loader for "type": "module".
+// The hook that redirects @playwright/test: --require for CommonJS, plus an ESM loader wherever Node has
+// module.register (20.6+). A "type": "module" project needs the loader; a CommonJS project needs it too when a
+// fixtures package it uses is ES modules (its `import '@playwright/test'` never passes through require).
 let IS_MODULE = false;
+const CAN_REGISTER = typeof require('module').register === 'function';
 function nodeOptions() {
   const parts = [process.env.NODE_OPTIONS || '', `--require ${JSON.stringify(path.join(LIB, 'register.js'))}`];
-  if (IS_MODULE) parts.push(`--import ${JSON.stringify(require('url').pathToFileURL(path.join(LIB, 'register-esm.mjs')).href)}`);
+  if (IS_MODULE || CAN_REGISTER) parts.push(`--import ${JSON.stringify(require('url').pathToFileURL(path.join(LIB, 'register-esm.mjs')).href)}`);
   return parts.join(' ').trim();
 }
 

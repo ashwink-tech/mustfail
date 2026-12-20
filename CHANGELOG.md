@@ -10,6 +10,8 @@
   resolves the link to a path outside `node_modules`.
 - Assertions in a shared package's page objects are recorded too, so they can tie a test to its data.
 - `MUSTFAIL_HOOK_PACKAGES=0` goes back to hooking the project's own files only, in case a package misbehaves.
+- The ES-module loader hook is registered for every project on Node 20.6+, not only `"type": "module"` ones, so
+  an ES-module fixtures package used from a CommonJS project is reached too.
 
 ## 0.1.0-alpha.48 (upload: who changed each test)
 
