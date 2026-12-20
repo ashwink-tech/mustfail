@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (fix: whole-response lists and values)
+
+- **Faults reach a list or value that is the whole response.** When an API answers with a bare list
+  (`GET /items` returning `[...]`) or a single value (`GET /count` returning `42`), emptying the list, changing
+  its rows' text, flipping their true/false fields and changing the value never applied: those runs were
+  dropped. Tests that check such data came out "no data check" or "unproven" instead of strong. On a small app
+  with a bare list and a bare number, 15 of 19 targeted runs never applied before; now all apply.
+- Reasons name such a list or value by its call ("GET /api/tasks returned an empty list", "the value
+  GET /api/count returns changed") instead of `(root)`.
+
 ## 0.1.0-alpha.49 (shared fixtures packages)
 
 - **Tests whose `test` comes from a fixtures package in `node_modules` are graded.** mustfail used to hand the
