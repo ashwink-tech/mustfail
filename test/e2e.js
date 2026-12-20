@@ -3,7 +3,7 @@
 // End-to-end check: runs mustfail on each example app and compares every test's grade with the saved
 // snapshot in test/expected/. Exit code 1 on any difference.
 //   node test/e2e.js                 run all examples
-//   node test/e2e.js tasks cart      run some (tasks, tasks-esm, cart, cart-odd)
+//   node test/e2e.js tasks cart      run some (tasks, tasks-esm, cart, cart-odd; tasks-pkg runs only when named)
 //   node test/e2e.js --update        rewrite the snapshots from this run (review the diff first)
 //   MUSTFAIL_E2E_ARGS="--project=x"  extra Playwright args for every example
 const fs = require('fs');
@@ -14,6 +14,8 @@ const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'mustfail.js');
 const EXPECTED = path.join(__dirname, 'expected');
 const EXAMPLES = ['tasks', 'tasks-esm', 'cart', 'cart-odd', 'cart-fixed', 'cart-autofix'];
+// Run only when named (CI runs it in its own job): it repeats the tasks suite to check one way of importing `test`.
+const BY_NAME = ['tasks-pkg'];
 const os = require('os');
 
 // tasks-esm is the tasks app as an ES-module project: same specs, page objects and server, on its own port.
@@ -25,6 +27,32 @@ function syncEsm() {
   }
   const server = fs.readFileSync(path.join(src, 'server.js'), 'utf8').replace('process.env.PORT || 4124', 'process.env.PORT || 4125');
   fs.writeFileSync(path.join(dst, 'server.cjs'), server);
+}
+
+// tasks-pkg is the tasks app with its fixtures and page object in a package (examples/pw-tasks-fixtures),
+// copied into node_modules as a registry install leaves it, on its own port. The specs import `test` from
+// 'pw-tasks-fixtures'. Its grades must equal tasks' (it is compared with test/expected/tasks.json).
+const PKG_DIR = path.join(ROOT, 'examples', 'tasks-pkg');
+function syncPkg() {
+  const src = path.join(ROOT, 'examples', 'tasks');
+  fs.rmSync(PKG_DIR, { recursive: true, force: true });
+  fs.mkdirSync(path.join(PKG_DIR, 'tests'), { recursive: true });
+  fs.copyFileSync(path.join(src, 'package.json'), path.join(PKG_DIR, 'package.json'));
+  fs.copyFileSync(path.join(src, 'tests', 'auth.setup.ts'), path.join(PKG_DIR, 'tests', 'auth.setup.ts'));
+  const spec = fs.readFileSync(path.join(src, 'tests', 'tasks.spec.ts'), 'utf8').replace("from './fixtures'", "from 'pw-tasks-fixtures'");
+  if (/from '\.\.?\//.test(spec)) throw new Error('tasks.spec.ts imports another local file: update syncPkg in test/e2e.js');
+  fs.writeFileSync(path.join(PKG_DIR, 'tests', 'tasks.spec.ts'), spec);
+  const port = s => s.split('4124').join('4127');
+  fs.writeFileSync(path.join(PKG_DIR, 'server.js'), port(fs.readFileSync(path.join(src, 'server.js'), 'utf8')));
+  fs.writeFileSync(path.join(PKG_DIR, 'playwright.config.ts'), port(fs.readFileSync(path.join(src, 'playwright.config.ts'), 'utf8')));
+  // node_modules: tasks' own packages linked in, and the fixtures package as a real copy.
+  const nm = path.join(PKG_DIR, 'node_modules');
+  fs.mkdirSync(nm);
+  for (const e of fs.readdirSync(path.join(src, 'node_modules'))) {
+    if (e === '.package-lock.json') continue;
+    fs.symlinkSync(path.join(src, 'node_modules', e), path.join(nm, e), 'junction');
+  }
+  fs.cpSync(path.join(ROOT, 'examples', 'pw-tasks-fixtures'), path.join(nm, 'pw-tasks-fixtures'), { recursive: true });
 }
 
 // cart-odd is the cart app set up the awkward ways real projects are: folders and spec files with spaces
@@ -102,7 +130,7 @@ function grades(report) {
 
 function runExample(name, extra) {
   const odd = name === 'cart-odd';
-  const dir = odd ? ODD_DIR : path.join(ROOT, 'examples', name);
+  const dir = odd ? ODD_DIR : name === 'tasks-pkg' ? PKG_DIR : path.join(ROOT, 'examples', name);
   const out = odd ? ODD_OUT : path.join(dir, '.mustfail');
   fs.rmSync(path.join(out, 'report.json'), { force: true });
   const t0 = Date.now();
@@ -152,8 +180,11 @@ function main() {
   const update = args.includes('--update');
   const names = args.filter(a => !a.startsWith('--'));
   const todo = names.length ? names : EXAMPLES;
+  const unknown = todo.filter(n => !EXAMPLES.includes(n) && !BY_NAME.includes(n));
+  if (unknown.length) { console.log(`Unknown example: ${unknown.join(', ')}. Examples: ${[...EXAMPLES, ...BY_NAME].join(', ')}`); process.exit(2); }
   const extra = (process.env.MUSTFAIL_E2E_ARGS || '').split(' ').filter(Boolean);
   if (todo.includes('tasks-esm')) syncEsm();
+  if (todo.includes('tasks-pkg')) syncPkg();
   if (todo.includes('cart-odd')) syncOdd();
   if (todo.includes('cart-fixed')) syncFixed();
   fs.mkdirSync(EXPECTED, { recursive: true });
@@ -166,8 +197,10 @@ function main() {
     }
     const r = runExample(name, extra);
     if (r.error) { failed++; console.log(`FAIL ${name}: ${r.error}`); continue; }
-    const file = path.join(EXPECTED, `${name}.json`);
-    if (update || !fs.existsSync(file)) {
+    // tasks-pkg must grade exactly as tasks does.
+    const file = path.join(EXPECTED, `${name === 'tasks-pkg' ? 'tasks' : name}.json`);
+    if (name === 'tasks-pkg' && update) { console.log(`     tasks-pkg: not updated (it is checked against ${path.relative(ROOT, file)}; update tasks instead)`); }
+    else if (update || !fs.existsSync(file)) {
       fs.writeFileSync(file, JSON.stringify(r.grades, null, 2) + '\n');
       console.log(`${update ? 'updated' : 'wrote'} ${path.relative(ROOT, file)} (${Object.keys(r.grades).length} tests, ${r.secs}s)`);
       continue;

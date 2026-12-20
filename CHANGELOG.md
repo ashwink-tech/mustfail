@@ -21,6 +21,19 @@
 - Reasons name such a list or value by its call ("GET /api/tasks returned an empty list", "the value
   GET /api/count returns changed") instead of `(root)`.
 
+## 0.1.0-alpha.49 (shared fixtures packages)
+
+- **Tests whose `test` comes from a fixtures package in `node_modules` are graded.** mustfail used to hand the
+  real `@playwright/test` to anything under `node_modules`, so a published package's `base.extend(...)` never
+  got mustfail's fixtures and every test that used it came out not measurable. Now every importer gets mustfail's
+  `@playwright/test` except Playwright's own packages (`playwright`, `playwright-core`, `@playwright/*`) and
+  mustfail itself. Workspace packages (npm, yarn and pnpm workspaces link them) already worked, since Node
+  resolves the link to a path outside `node_modules`.
+- Assertions in a shared package's page objects are recorded too, so they can tie a test to its data.
+- `MUSTFAIL_HOOK_PACKAGES=0` goes back to hooking the project's own files only, in case a package misbehaves.
+- The ES-module loader hook is registered for every project on Node 20.6+, not only `"type": "module"` ones, so
+  an ES-module fixtures package used from a CommonJS project is reached too.
+
 ## 0.1.0-alpha.48 (upload: who changed each test)
 
 - **`mustfail upload` sends who last changed each test**, for mustfail cloud's grades by author. It runs
