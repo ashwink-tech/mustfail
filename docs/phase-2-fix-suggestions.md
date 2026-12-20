@@ -166,5 +166,6 @@ work, so two folders: `credentials` (26 tests) and `sharing` (17, mostly two sig
 - Rewriting test files automatically. mustfail prints the change and you apply it. A `--fix` flag can come once
   the suggestions have proved themselves on real suites.
 - Count assertions for lists (`toHaveCount`). mustfail knows how long a list was, but not which locator
-  matches its rows.
+  matches its rows. (Later: `--experimental halve-list` suggests one when dropping half the rows left a test
+  green, using the list locator the not-empty check already uses.)
 - Booleans (checkboxes, enabled states). mustfail can't link them to a field by text.

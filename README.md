@@ -105,6 +105,7 @@ npx mustfail run [options] [-- <extra playwright test args>]
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
   -o, --out <dir>            Output folder (default: .mustfail)
       --max-targeted <n>     Targeted faults per test after the blackout (default: 3)
+      --experimental <names> Faults still being validated, comma-separated (see below)
       --expect-timeout <ms>  Assertion timeout during fault runs (default: 3x the slowest baseline assertion, min 1500)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
       --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
@@ -124,6 +125,10 @@ Exit codes:
 - **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
+
+### Experimental faults
+
+`--experimental halve-list` adds one run per test: mustfail keeps the first half of the rows of the page's main list (two rows or more) and drops the rest. A test that checks the first row rightly stays green, so this fault never lowers a grade. When a test whose assertions read the list stays green, its report gets a note saying no assertion checks how many rows the page shows, and a test graded below strong gets a `toHaveCount` suggestion that `mustfail fix` leaves to you. When a value assertion fails (a count, or text from a dropped row), a weak, unproven or "no data check" test becomes strong. It is off by default until its grades have been checked on more suites: if a note or a raised grade looks wrong, please open an issue.
 
 ## In CI
 
