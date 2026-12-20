@@ -1,0 +1,10 @@
+{
+  "name": "pw-tasks-fixtures",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The tasks example's fixtures and page object as a package, for test/e2e.js (tasks-pkg): a `test` that comes from node_modules.",
+  "main": "index.js",
+  "peerDependencies": {
+    "@playwright/test": "*"
+  }
+}
