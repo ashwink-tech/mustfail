@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-alpha.48 (upload: who changed each test)
+
+- **`mustfail upload` sends who last changed each test**, for mustfail cloud's grades by author. It runs
+  `git blame` on each test's lines (from the test's first line to the next test in the file) and sends the
+  newest commit's author name, and the AI tool when that commit has a `Co-authored-by` trailer from Claude,
+  Copilot, Cursor, Codex, Devin, Aider, Gemini and the like. Names only, never email addresses.
+  `--no-authors` or `MUSTFAIL_NO_AUTHORS=1` turns it off.
+- In a shallow clone (`actions/checkout`'s default) git has no history to blame, so authors are left out and
+  the upload says to set `fetch-depth: 0`.
+- The upload also sends the mustfail version, so a disputed grade on the dashboard says which version made it.
+
 ## 0.1.0-alpha.47 (example data)
 
 - Docs, code comments and unit-test fixtures use neutral example data. No behaviour change.
