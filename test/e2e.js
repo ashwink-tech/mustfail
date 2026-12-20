@@ -3,7 +3,7 @@
 // End-to-end check: runs mustfail on each example app and compares every test's grade with the saved
 // snapshot in test/expected/. Exit code 1 on any difference.
 //   node test/e2e.js                 run all examples
-//   node test/e2e.js tasks cart      run some (tasks, tasks-esm, tasks-pkg, cart, cart-odd)
+//   node test/e2e.js tasks cart      run some (tasks, tasks-esm, cart, cart-odd; tasks-pkg runs only when named)
 //   node test/e2e.js --update        rewrite the snapshots from this run (review the diff first)
 //   MUSTFAIL_E2E_ARGS="--project=x"  extra Playwright args for every example
 const fs = require('fs');
@@ -13,7 +13,9 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'mustfail.js');
 const EXPECTED = path.join(__dirname, 'expected');
-const EXAMPLES = ['tasks', 'tasks-esm', 'tasks-pkg', 'cart', 'cart-odd', 'cart-fixed', 'cart-autofix'];
+const EXAMPLES = ['tasks', 'tasks-esm', 'cart', 'cart-odd', 'cart-fixed', 'cart-autofix'];
+// Run only when named (CI runs it in its own job): it repeats the tasks suite to check one way of importing `test`.
+const BY_NAME = ['tasks-pkg'];
 const os = require('os');
 
 // tasks-esm is the tasks app as an ES-module project: same specs, page objects and server, on its own port.
@@ -178,6 +180,8 @@ function main() {
   const update = args.includes('--update');
   const names = args.filter(a => !a.startsWith('--'));
   const todo = names.length ? names : EXAMPLES;
+  const unknown = todo.filter(n => !EXAMPLES.includes(n) && !BY_NAME.includes(n));
+  if (unknown.length) { console.log(`Unknown example: ${unknown.join(', ')}. Examples: ${[...EXAMPLES, ...BY_NAME].join(', ')}`); process.exit(2); }
   const extra = (process.env.MUSTFAIL_E2E_ARGS || '').split(' ').filter(Boolean);
   if (todo.includes('tasks-esm')) syncEsm();
   if (todo.includes('tasks-pkg')) syncPkg();
