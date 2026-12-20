@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { buildPlan } = require('../lib/plan');
+// Faults behind --experimental until their grades have been checked on real suites.
+const EXPERIMENTAL = ['halve-list'];
 const { grade } = require('../lib/grade');
 const { printConsole, writeHtml } = require('../lib/report');
 const { suggest } = require('../lib/suggest');
@@ -28,6 +30,8 @@ Options:
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
   -o, --out <dir>            Output folder (default: .mustfail)
       --max-targeted <n>     Targeted faults per test after the blackout (default: 3)
+      --experimental <names> Faults still being validated, comma-separated. halve-list: drop the second
+                             half of the rows of the page's main list; never lowers a grade
       --expect-timeout <ms>  Assertion timeout during fault runs (default: derived from baseline)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
       --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
@@ -58,13 +62,18 @@ function parseArgs(argv) {
     if (!Number.isFinite(n) || n < 0) fail(`${name} needs a number, got: ${argv[i]}`);
     return n;
   };
-  const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, extra: [] };
+  const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, experimental: [], extra: [] };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { opts.extra = argv.slice(i + 1); break; }
     else if (a === '-c' || a === '--config') opts.config = value(++i, a);
     else if (a === '-o' || a === '--out') opts.out = value(++i, a);
     else if (a === '--max-targeted') opts.maxTargeted = number(++i, a);
+    else if (a === '--experimental') {
+      opts.experimental = value(++i, a).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      const bad = opts.experimental.filter(x => !EXPERIMENTAL.includes(x));
+      if (bad.length) fail(`--experimental: unknown ${bad.join(', ')}. Known: ${EXPERIMENTAL.join(', ')}.`);
+    }
     else if (a === '--expect-timeout') opts.expectTimeout = number(++i, a);
     else if (a === '--action-timeout') opts.actionTimeout = number(++i, a);
     else if (a === '--allow-remote') opts.allowRemote = true;
@@ -441,7 +450,8 @@ async function main() {
     const testRuns = pre.total;
     console.log(`Selected ${testRuns} tests${selected.some(Boolean) ? ` in ${selected.length} project(s): ${selected.map(p => `${p} (${pre.perProject[p]})`).join(', ')}` : ''}`);
     console.log(`Target: ${urls.join(', ') || 'no baseURL set'}`);
-    console.log(`This will run each test up to ${2 + 1 + opts.maxTargeted + 4} times (2 baseline, 1 blackout, up to ${opts.maxTargeted} targeted faults, up to 2 probes of the page's main list, 1 failed write, 1 flip of true/false fields).`);
+    const halve = opts.experimental.includes('halve-list');
+    console.log(`This will run each test up to ${2 + 1 + opts.maxTargeted + 4 + (halve ? 1 : 0)} times (2 baseline, 1 blackout, up to ${opts.maxTargeted} targeted faults, up to ${halve ? 3 : 2} probes of the page's main list, 1 failed write, 1 flip of true/false fields).`);
     if (remote.length && !opts.allowRemote) {
       fail(`\nThe target is not local (${remote.join(', ')}).\n` +
         'Fault runs repeat every request your tests make, including creates, updates and deletes that the fault does not target.\n' +
@@ -466,7 +476,7 @@ async function main() {
       console.log(`Note: this Playwright version (${playwrightVersion}) changed an internal mustfail uses to tell a test's body from its setup and teardown. ` +
         'Faults will also apply during setup and teardown, and setup writes count as the test\'s own. Please report this.');
     }
-    const plan = buildPlan(baseline, { maxTargeted: opts.maxTargeted });
+    const plan = buildPlan(baseline, { maxTargeted: opts.maxTargeted, experimental: opts.experimental });
     const expectMs = opts.expectTimeout || Math.max(1500, Math.ceil(plan.slowestExpectMs * 3));
     fs.writeFileSync(files.plan, JSON.stringify(plan, null, 1));
     const planned = Object.keys(plan.tests).length;
@@ -527,7 +537,7 @@ async function main() {
     for (const r of graded.results) delete r.decidedBy;
     // Phase 2: what to change in each test graded below strong. Reads the baseline only; grades stay as they are.
     try { suggest(graded, plan, (faults && faults.rootDir) || process.cwd()); } catch (e) { console.log(`   Could not build fix suggestions: ${e.message}`); }
-    for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; delete r.emptyListSurvived; }
+    for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; delete r.emptyListSurvived; delete r.halveSurvived; }
     const since = compare(previous, graded);
     if (since) graded.since = since;
     const meta = { when: new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', playwright: playwrightVersion,

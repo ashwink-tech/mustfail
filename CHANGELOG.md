@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (experimental: halve-list)
+
+- **`--experimental halve-list`**: one more run per test, keeping the first half of the rows of the page's main
+  list (two rows or more). It never lowers a grade: many good tests check one row and rightly ignore how many
+  there are. When a test that reads the list stays green, the report notes that no assertion checks the number
+  of rows. A test graded below strong that fails on an empty list but not on a halved one gets a
+  `toHaveCount(n)` suggestion (not applied by `mustfail fix`: whether the count is fixed for the test's data is
+  your call). When a value assertion fails, a weak, unproven or "no data check" test becomes strong, and the
+  reason says it checks how many rows the page shows.
+- Off by default, behind `--experimental`, until its grades have been compared on more suites.
+
 ## Unreleased (fix: whole-response lists and values)
 
 - **Faults reach a list or value that is the whole response.** When an API answers with a bare list
