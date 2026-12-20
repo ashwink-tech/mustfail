@@ -5,6 +5,7 @@ playwright-report/
 .auth/
 *.tgz
 examples/cart odd/
+examples/tasks-pkg/
 test/failed/
 examples/cart-fixed/*
 !examples/cart-fixed/tests/

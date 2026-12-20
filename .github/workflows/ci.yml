@@ -51,6 +51,30 @@ jobs:
             examples/*/.mustfail/report.*
             test/failed/
 
+  shared-package:
+    # A `test` that comes from a fixtures package copied into node_modules (as a registry install leaves it):
+    # examples/tasks-pkg must grade exactly as examples/tasks. Chrome only; paths differ by OS.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: cd examples/tasks && npm install --no-audit --no-fund
+        shell: bash
+      - run: node test/e2e.js tasks-pkg
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: reports-shared-package-${{ matrix.os }}
+          path: |
+            examples/tasks-pkg/.mustfail/report.*
+            test/failed/
+
   playwright-versions:
     runs-on: ubuntu-latest
     timeout-minutes: 90

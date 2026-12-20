@@ -146,13 +146,15 @@ To send runs to a mustfail cloud dashboard, add `npx mustfail upload` after the 
 # ... npx mustfail run ...
 - run: npx mustfail upload --server https://app.mustfail.com --key "$MUSTFAIL_UPLOAD_KEY"
   env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
-``` A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or on pull requests that touch tests, not on every push.
+```
+
+A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or on pull requests that touch tests, not on every push.
 
 ## Limits today
 
-- **mustfail only sees tests that get `test` from your own files.** It can't reach a `test` that comes from a package in `node_modules` (a shared fixtures package), a browser context the test creates itself (`browser.newContext()`), or API-only tests. It grades those not measurable, and tells you when it saw no test at all.
+- **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser context the test creates itself (`browser.newContext()`), or API-only tests. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
-- **ES-module projects need Node 20.6 or newer.** mustfail redirects projects with `"type": "module"` or an `.mjs`/`.mts` config through a Node loader hook (`module.register`), and CommonJS projects through a `--require` hook.
+- **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, Node 20.6+). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
 - **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`. A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
 - **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
 - **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. Booleans outside lists, or in lists with neither sign, stay as they are.
