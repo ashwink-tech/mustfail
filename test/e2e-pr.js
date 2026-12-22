@@ -13,8 +13,9 @@ const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'mustfail.js');
 const ESM = process.argv.includes('--esm');
 const src = path.join(ROOT, 'examples', 'cart');
-// realpath: the temp folder is a link on macOS, and git reports real paths. The odd name checks path escaping.
-const dir = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mustfail-pr-'))), 'shop (new) [1]');
+// Left as the system names it: a link on macOS, a short name (RUNNER~1) on Windows, where git reports the real path.
+// The odd name checks path escaping.
+const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mustfail-pr-')), 'shop (new) [1]');
 // In CI this script may itself run for a pull request, whose variables name a branch this repository has not got.
 const env = { ...process.env };
 for (const k of ['GITHUB_BASE_REF', 'CI_MERGE_REQUEST_DIFF_BASE_SHA', 'CI_MERGE_REQUEST_TARGET_BRANCH_NAME', 'BITBUCKET_PR_DESTINATION_BRANCH', 'CHANGE_TARGET']) delete env[k];
@@ -75,6 +76,11 @@ out = mustfail('weakened helper', ['run', '--yes', '--changed', '--fail-on', 'we
 assert.deepEqual(Object.keys(graded()), ['total is right'], 'only the spec that imports the helper is graded');
 assert.match(out, /1 test got weaker than in mustfail-grades\.json/);
 assert.match(out, /total is right: strong -> /);
+// The same through a link to the project: git names the real folder, and a mismatch would read as "nothing changed".
+const link = path.join(path.dirname(dir), 'link');
+fs.symlinkSync(dir, link, 'junction');
+mustfail('weakened helper, through a link', ['run', '--yes', '--changed', '--fail-on', 'weaker', '-c', path.join(link, 'playwright.config.ts')], 1);
+assert.deepEqual(Object.keys(graded()), ['total is right']);
 console.log('ok   a weakened helper fails its spec, and only that one runs');
 
 write(`tests/helpers/total.${ext}`, HELPER(true));

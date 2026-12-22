@@ -223,7 +223,10 @@ const loaded = require(${userFile});
 const raw = loaded.default || loaded;`;
   // Each file as a pattern that matches its absolute path and nothing else.
   const pattern = f => `^${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
-  const patterns = only && Object.fromEntries(Object.entries(only).map(([name, list]) => [name, list.map(pattern)]));
+  // `only` holds real paths; the run may reach the same files through a link, so both spellings match.
+  const real = path.dirname(fs.realpathSync.native(configPath));
+  const spellings = f => [...new Set([f, path.join(dir, path.relative(real, f))])];
+  const patterns = only && Object.fromEntries(Object.entries(only).map(([name, list]) => [name, list.flatMap(spellings).map(pattern)]));
   const body = `${head}
 // Relative paths in the user's config are relative to its folder; this file sits elsewhere.
 const USER_DIR = ${JSON.stringify(dir)};
@@ -354,12 +357,15 @@ function preflight({ configPath, wrapper, extra, out }) {
 // Playwright's --only-changed, which reads git from the folder of the config it is given: the wrapper goes next to
 // the user's config for this one listing (no test runs), so a new spec file git does not track yet is seen too.
 function changedSpecs({ configPath, out, base, extra }) {
-  const dir = path.dirname(configPath);
+  // By its real path: git reports real paths, and Playwright compares them as text. Through a link, or a Windows
+  // short name (RUNNER~1), nothing would match and a changed test would read as "nothing changed".
+  const realConfig = fs.realpathSync.native(configPath);
+  const dir = path.dirname(realConfig);
   const listFile = path.join(out, 'changed.json');
   fs.rmSync(listFile, { force: true });
   let wrapper, res;
   try {
-    wrapper = writeWrapper(configPath, dir);
+    wrapper = writeWrapper(realConfig, dir);
     res = spawnSync(process.execPath, [playwrightCli(configPath), 'test', '-c', wrapper, '--list', '--reporter=json', `--only-changed=${base.commit}`, ...extra], {
       cwd: process.cwd(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: listFile, MUSTFAIL_ROOT: dir, NODE_OPTIONS: nodeOptions() },
@@ -380,7 +386,7 @@ function changedSpecs({ configPath, out, base, extra }) {
     if (support.has(project) || teardown.has(project)) shared.push(...found); else only[project] = found;
   }
   // Changes that can affect every test and that no import shows: named, not silently skipped.
-  if (changedSince(base.commit, configPath)) shared.unshift(configPath);
+  if (changedSince(base.commit, realConfig)) shared.unshift(realConfig);
   return { only: Object.keys(only).length ? only : null, shared: [...new Set(shared)] };
 }
 
