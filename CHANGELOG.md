@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (stuck runs)
+
+- When no test run has finished for 3 minutes, mustfail names the tests still running. A stuck browser used to look
+  like a slow suite.
+
 ## Unreleased (experimental: halve-list)
 
 - **`--experimental halve-list`**: one more run per test, keeping the first half of the rows of the page's main
