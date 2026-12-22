@@ -450,14 +450,27 @@ function runSave(opts) {
   try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
   if (!report.results.length) { console.log('The last run graded no tests, so there is nothing to save.'); return; }
   const file = path.resolve(opts.grades);
-  const u = saved.update(savedGrades(file), report);
-  try { saved.writeSaved(file, u.grades); } catch (e) { fail(`Cannot write ${opts.grades}: ${e.message}`); }
+  if (saved.mostlyBroken(report.results)) {
+    fail('Most tests in the last run failed with no fault at all, so its grades say nothing. Nothing was saved.\nCheck the app is up and the suite passes on its own (npx playwright test), then run mustfail again.');
+  }
+  const before = savedGrades(file);
+  const used = report.meta?.experimental || [];
+  // After a full run every grade is replaced, so there is nothing to mix.
+  const partial = report.meta?.filtered || report.meta?.scope === 'changed';
+  const mismatch = before && partial && saved.experimentalMismatch(before, used);
+  if (mismatch) fail(`The grades in ${opts.grades} ${mismatch}. Nothing was saved.\nRun the same way as before, or save from a full run.`);
+  const u = saved.update(before, report);
+  try { saved.writeSaved(file, u.grades, used); } catch (e) { fail(`Cannot write ${opts.grades}: ${e.message}`); }
   console.log(`Saved ${u.grades.size} grades to ${opts.grades} (${u.added} new, ${u.changed} changed, ${u.removed} removed).`);
   if (u.lowered.length) {
     console.log('Saved at a lower grade than before, or no longer measurable:');
     for (const t of u.lowered) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from} -> ${t.grade}`);
   }
-  console.log(`Commit it, and run \`npx mustfail run --fail-on weaker\` in CI.`);
+  if (u.kept.length) {
+    console.log('Kept the grade saved before, since the last run could not judge these (they failed or wavered with no fault, or were skipped):');
+    for (const t of u.kept) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from}`);
+  }
+  console.log(`Commit it, and run \`npx mustfail run --fail-on weaker${used.length ? ` --experimental ${used.join(',')}` : ''}\` in CI.`);
 }
 function savedGrades(file) {
   try { return saved.readSaved(file); } catch (e) { fail(e.message); }
@@ -494,6 +507,8 @@ async function main() {
   if (opts.failOn?.includes('weaker') && !known) {
     fail(`--fail-on weaker compares with saved grades, and there is no ${opts.grades}.\nMake one from a full run: npx mustfail run, then npx mustfail save. Commit the file.`);
   }
+  const mismatch = known && saved.experimentalMismatch(known, opts.experimental);
+  if (mismatch) fail(`The grades in ${opts.grades} ${mismatch}.\nRun the same way as they were saved, or save them again from a full run.`);
   const configPath = findConfig(opts.config);
   const { playwrightVersion, isModule } = checkProject(configPath);
   IS_MODULE = !!isModule;
@@ -536,7 +551,7 @@ async function main() {
   const started = Date.now();
   try {
     console.log(`mustfail: Playwright ${playwrightVersion}, config ${path.relative(process.cwd(), configPath) || configPath}`);
-    const scope = { ...(saved.narrows(opts.extra) ? { filtered: true } : {}) };
+    const scope = { ...(saved.narrows(opts.extra) ? { filtered: true } : {}), ...(opts.experimental.length ? { experimental: opts.experimental } : {}) };
     if (opts.changed) {
       let base;
       try { base = branchPoint(opts.baseRef, { cwd: path.dirname(configPath) }); } catch (e) { fail(e.message); }
@@ -677,8 +692,9 @@ async function main() {
     printConsole(graded);
     for (const line of compareLines(since)) console.log(line);
     if (since) console.log('');
-    const broken = graded.results.filter(r => /^Fails without any fault/.test(r.reason || '')).length;
-    if (broken * 2 > graded.results.length) {
+    const unusable = saved.mostlyBroken(graded.results);
+    const broken = graded.results.filter(saved.failedClean).length;
+    if (unusable) {
       console.log(`Note: ${broken} of ${graded.results.length} tests fail with no fault at all. Check the app is up and the suite passes on its own (npx playwright test) before reading these grades.`);
     }
     console.log(`Report: ${path.relative(process.cwd(), files.html)}  (${meta.seconds} s total)`);
@@ -689,6 +705,11 @@ async function main() {
     } else if (opts.failOn?.length) {
       const hit = graded.results.filter(r => opts.failOn.includes(r.grade));
       if (hit.length) { console.log(`--fail-on: ${hit.length} tests graded ${[...new Set(hit.map(r => r.grade))].join(', ')}.`); process.exitCode = 1; }
+    }
+    // Not a pass: with the app down no test can get a listed grade, and CI would go green on a run that checked nothing.
+    if (unusable && opts.failOn?.length && !process.exitCode) {
+      console.log('--fail-on: too few tests could be judged to say this run passed.');
+      process.exitCode = 2;
     }
   } finally {
     fs.rmSync(wrapper, { force: true });

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
-const { readSaved, writeSaved, update, narrows, check, checkLines } = require('../../lib/saved');
+const { readSaved, writeSaved, update, narrows, check, checkLines, mostlyBroken, experimentalMismatch } = require('../../lib/saved');
 
 const key = (title, file = 'a.spec.ts', project = 'app') => `${project} › ${file} › ${title}`;
 const res = (title, grade, file, project) => ({ key: key(title, file, project), title, grade, file: file || 'a.spec.ts', line: 1 });
@@ -87,4 +87,33 @@ test('grades saved on Windows match a run on Linux', () => {
 test('narrows: a project or worker count keeps every test; a file, --grep or an unknown flag may not', () => {
   for (const extra of [[], ['--project=chromium'], ['--project', 'chromium', '-j', '2', '--headed']]) assert.equal(narrows(extra), false, extra.join(' '));
   for (const extra of [['tests/checkout'], ['--project=chromium', 'tests'], ['--grep', 'x'], ['-g', 'x'], ['--shard=1/2'], ['--some-new-flag']]) assert.equal(narrows(extra), true, extra.join(' '));
+});
+
+test('update: a test the run could not judge keeps its grade; one that cannot be measured does not', () => {
+  const nm = (title, reason) => ({ ...res(title, 'not measurable'), reason });
+  const u = update(savedAs({ down: 'strong', flaky: 'weak', skipped: 'strong', api: 'strong' }), { results: [
+    nm('down', 'Fails without any fault (x), so its result says nothing about faults.'), nm('flaky', 'Unstable: passed and failed across two identical baseline runs.'),
+    nm('skipped', 'The test skipped itself in baseline'), nm('api', 'No API calls seen in the browser')] });
+  assert.deepEqual([...u.grades.values()], ['strong', 'weak', 'strong', 'not measurable']);
+  assert.deepEqual(u.kept.map(x => x.title), ['down', 'flaky', 'skipped']);
+  assert.deepEqual(u.lowered.map(x => x.title), ['api']);
+});
+
+test('mostlyBroken: more than half failed with no fault; an empty run is not broken', () => {
+  const bad = { reason: 'Fails without any fault, so' }, ok = { reason: 'Failed when' };
+  assert.equal(mostlyBroken([bad, bad, ok]), true);
+  assert.equal(mostlyBroken([bad, ok]), false);
+  assert.equal(mostlyBroken([]), false);
+});
+
+test('grades saved with an experimental fault compare only with runs that use it', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-saved-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'g.json');
+  writeSaved(file, savedAs({ a: 'strong' }), ['halve-list']);
+  assert.equal(experimentalMismatch(readSaved(file), ['halve-list']), null);
+  assert.match(experimentalMismatch(readSaved(file), []), /saved from a run with --experimental halve-list, and this one is without/);
+  writeSaved(file, savedAs({ a: 'strong' }));
+  assert.equal(experimentalMismatch(readSaved(file), []), null);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /experimental/);
 });

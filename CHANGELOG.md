@@ -10,6 +10,11 @@
   **`--fail-on weaker`** fails a run only when a test drops below its grade there. A grade listed beside `weaker`
   counts only for tests not saved at that grade, such as new ones. Saved tests that are gone (deleted, moved or renamed)
   are listed.
+- `save` keeps a test's grade when the last run could not judge it (it failed or wavered with no fault, or was
+  skipped), and saves nothing when most tests failed that way. Grades saved with `--experimental` are compared only
+  with runs that use it.
+- **`--fail-on` exits 2 when most tests failed with no fault at all**, such as when the app never started. It used to
+  exit 0, since none of those tests gets a grade it lists.
 - `mustfail upload` says when a run was `--changed`, so a dashboard does not read the other tests as deleted.
 - `--only-changed` can no longer be passed through to Playwright: use `--changed`.
 

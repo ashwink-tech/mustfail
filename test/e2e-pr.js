@@ -95,6 +95,17 @@ mustfail('committed new spec', ['run', '--yes', '--changed=main', '--fail-on', '
 assert.deepEqual(graded(), { 'new page loads': 'decorative' }, 'a file name outside ASCII is found once committed too');
 console.log('ok   a new spec is graded, passes "weaker", and is saved beside the others');
 
+// The app down: no test can be judged. That is no pass, and `save` must not write those grades over the known ones.
+const server = fs.readFileSync(path.join(dir, 'server.cjs'), 'utf8'), keep = savedGrades();
+write('server.cjs', "require('http').createServer((q, r) => { r.statusCode = 503; r.end('down'); }).listen(4123);\n");
+out = mustfail('app down', ['run', '--yes', '--fail-on', 'weaker'], 2);
+assert.match(out, /too few tests could be judged/);
+mustfail('save with the app down', ['save'], 2);
+assert.deepEqual(savedGrades(), keep);
+write('server.cjs', server);
+mustfail('saved without an experimental fault', ['run', '--yes', '--fail-on', 'weaker', '--experimental', 'halve-list'], 2);
+console.log('ok   with the app down the run does not pass, and the saved grades stay');
+
 // The setup project: every test depends on it and none imports it, so it is named and not graded.
 git('checkout', '-q', 'main'); git('checkout', '-qb', 'seed');
 write(`tests/helpers/seed.${ext}`, 'export const rows = 1;\n');

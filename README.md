@@ -125,7 +125,7 @@ Exit codes:
 
 - **0:** the run finished, whatever the grades, unless `--fail-on` matched
 - **1:** `--fail-on` matched, or mustfail crashed
-- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a git clone too shallow for `--changed`)
+- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
 
@@ -187,7 +187,7 @@ npx mustfail run --fail-on weaker
 
 A test already decorative stays allowed; a strong test that drops to weak fails the run. To hold new tests to a standard as well, list grades beside it: `--fail-on weaker,decorative,weak` also fails a new test that comes out decorative or weak. A test that became not measurable is listed but doesn't fail the run, unless you list `"not measurable"` too. A saved test that is gone is listed too: a renamed test counts as new, so listing grades beside `weaker` is what stops a rename from hiding a drop.
 
-When tests improve, or a lower grade is intended, run `npx mustfail save` again and commit the file; it prints every grade it lowers. After a `--changed` run it updates only the tests that ran. The file holds test names and grades, never response data.
+When tests improve, or a lower grade is intended, run `npx mustfail save` again and commit the file; it prints every grade it lowers. After a `--changed` run it updates only the tests that ran. A test the run couldn't judge (it failed or wavered with no fault, or was skipped) keeps the grade it had. Grades saved from a run with `--experimental` compare only with runs that use it too, since those faults can raise a grade. The file holds test names and grades, never response data.
 
 ## Limits today
 
