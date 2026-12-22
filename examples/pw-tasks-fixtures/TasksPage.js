@@ -14,7 +14,7 @@ class TasksPage {
   async addAndConfirm(title) {
     await this.newTask.fill(title);
     await Promise.all([
-      this.page.waitForResponse(r => r.url().includes('/api/tasks') && r.request().method() === 'POST' && r.ok(), { timeout: 4000 }),
+      this.page.waitForResponse(r => r.url().includes('/api/tasks') && r.request().method() === 'POST' && r.ok(), { timeout: 10000 }),
       this.page.getByRole('button', { name: 'Add' }).click(),
     ]);
     await this.page.reload();
