@@ -427,7 +427,9 @@ async function main() {
       child.once('exit', done);
       // Ctrl-C in a terminal already reached Playwright (same process group); a second SIGINT would make it
       // skip its own cleanup, so give it a moment to stop by itself first.
-      const send = () => { try { child && child.kill(sig === 'SIGHUP' ? 'SIGTERM' : sig); } catch {} };
+      // Always SIGINT: on SIGTERM Playwright exits at once and leaves the web server it started running, so the next
+      // run could reuse that old app.
+      const send = () => { try { child && child.kill('SIGINT'); } catch {} };
       if (sig === 'SIGINT') setTimeout(send, 3000).unref(); else send();
       setTimeout(() => { try { child && child.kill('SIGKILL'); } catch {} done(); }, 15000).unref();
     });

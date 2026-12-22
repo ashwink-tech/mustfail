@@ -4,6 +4,8 @@
 
 - When no test run has finished for 3 minutes, mustfail names the tests still running. A stuck browser used to look
   like a slow suite.
+- Stopping mustfail with SIGTERM (a CI timeout) or by closing the terminal stops the web server Playwright started.
+  It used to be left running, and the next run could test that old app.
 
 ## Unreleased (experimental: halve-list)
 

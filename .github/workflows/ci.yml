@@ -49,6 +49,7 @@ jobs:
         if: matrix.browser != 'chrome'
         working-directory: examples/tasks
         run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node test/e2e-stop.js
       - run: node test/e2e.js
       - uses: actions/upload-artifact@v4
         if: failure()
