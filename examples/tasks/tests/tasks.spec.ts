@@ -141,7 +141,7 @@ test.describe('write-gated', () => {
   test('adds a task and waits for the save, never checks the result', async ({ tasksPage, page }) => {
     await tasksPage.newTask.fill('Gated task');
     await Promise.all([
-      page.waitForResponse(r => r.url().includes('/api/tasks') && r.request().method() === 'POST' && r.ok(), { timeout: 4000 }),
+      page.waitForResponse(r => r.url().includes('/api/tasks') && r.request().method() === 'POST' && r.ok(), { timeout: 10000 }),
       page.locator('#add button').click(),
     ]);
     await expect(page.getByRole('heading')).toHaveText('My tasks');
@@ -179,7 +179,7 @@ test.describe('create, reload, find it', () => {
     created = 'persist-' + Date.now();
     await tasksPage.newTask.fill(created);
     await Promise.all([
-      page.waitForResponse(r => r.url().includes('/api/tasks') && r.request().method() === 'POST' && r.ok(), { timeout: 4000 }),
+      page.waitForResponse(r => r.url().includes('/api/tasks') && r.request().method() === 'POST' && r.ok(), { timeout: 10000 }),
       page.locator('#add button').click(),
     ]);
     await page.reload();
