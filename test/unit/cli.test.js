@@ -24,6 +24,10 @@ test('bad arguments stop with exit code 2 and say why', () => {
     [['run', '--out'], /--out needs a value/],
     [['run', '--max-targeted', 'x'], /--max-targeted needs a number/],
     [['run', '--fail-on', 'weak,nope'], /unknown grade nope/],
+    [['run', '--changed='], /not a branch or commit/],
+    [['run', '--fail-on', 'weaker', '--grades', 'no-such-file.json'], /there is no no-such-file\.json/],
+    [['run', '--', '--only-changed'], /mustfail run --changed/],
+    [['save', '--out', 'no-such-folder'], /No report at/],
   ];
   for (const [args, msg] of cases) { const r = cli(args); assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, msg); }
 });

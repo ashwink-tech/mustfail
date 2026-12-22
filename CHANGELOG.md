@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (pull requests: --changed, and saved grades)
+
+- **`mustfail run --changed [ref]`** grades only the spec files a branch changed, or whose imports it changed (by
+  Playwright's own import tracking), compared with where the branch left its base. In CI the base is the pull
+  request's target branch. With nothing changed it exits 0 and writes an empty report. Needs `fetch-depth: 0` in
+  GitHub Actions.
+- **`mustfail save`** writes the last run's grades to `mustfail-grades.json`, a file to commit, and
+  **`--fail-on weaker`** fails a run only when a test drops below its grade there. A grade listed beside `weaker`
+  counts only for tests not saved at that grade, such as new ones.
+- `mustfail upload` says when a run was `--changed`, so a dashboard does not read the other tests as deleted.
+- `--only-changed` can no longer be passed through to Playwright: use `--changed`.
+
 ## Unreleased (experimental: halve-list)
 
 - **`--experimental halve-list`**: one more run per test, keeping the first half of the rows of the page's main

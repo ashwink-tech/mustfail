@@ -104,12 +104,15 @@ npx mustfail run [options] [-- <extra playwright test args>]
 
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
   -o, --out <dir>            Output folder (default: .mustfail)
+      --changed [ref]        Grade only the spec files this branch changed (see "On pull requests")
       --max-targeted <n>     Targeted faults per test after the blackout (default: 3)
       --experimental <names> Faults still being validated, comma-separated (see below)
       --expect-timeout <ms>  Assertion timeout during fault runs (default: 3x the slowest baseline assertion, min 1500)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
       --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
-      --fail-on <grades>     Exit with code 1 if any test gets one of these grades, e.g. decorative,weak
+      --fail-on <grades>     Exit with code 1 if any test gets one of these grades, e.g. decorative,weak,
+                             or if one got weaker than its saved grade: weaker
+      --grades <file>        The saved grades file (default: mustfail-grades.json)
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
@@ -122,7 +125,7 @@ Exit codes:
 
 - **0:** the run finished, whatever the grades, unless `--fail-on` matched
 - **1:** `--fail-on` matched, or mustfail crashed
-- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed)
+- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a git clone too shallow for `--changed`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
 
@@ -153,7 +156,38 @@ To send runs to a mustfail cloud dashboard, add `npx mustfail upload` after the 
   env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
 ```
 
-A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or on pull requests that touch tests, not on every push.
+A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on your main branch, and grade only what changed on pull requests.
+
+### On pull requests
+
+`--changed` grades the spec files the branch changed, and the ones that import a file it changed (a page object, a fixture):
+
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+# ... install, start your app ...
+- run: npx mustfail run --yes --changed --fail-on weaker
+```
+
+- It compares with the point where the branch left its base: the pull request's target branch on GitHub, GitLab, Bitbucket and Jenkins, otherwise `origin`'s default branch. Name another with `--changed <branch or commit>`. Uncommitted changes count too.
+- It needs the git history back to that point, hence `fetch-depth: 0`.
+- It grades whole files, not single tests, since a changed hook or constant can affect any test in its file.
+- When no spec file changed, it grades nothing and exits 0. A change to the app alone selects no tests: mustfail grades tests, so keep the scheduled full run.
+- A change to the Playwright config or a setup project can affect every test. mustfail says so and doesn't grade the rest.
+
+### Adopt it without fixing the backlog first
+
+Save the grades your tests have today, and fail only when one gets weaker:
+
+```bash
+npx mustfail run     # a full run
+npx mustfail save    # writes mustfail-grades.json: commit it
+npx mustfail run --fail-on weaker
+```
+
+A test already decorative stays allowed; a strong test that drops to weak fails the run. To hold new tests to a standard as well, list grades beside it: `--fail-on weaker,decorative,weak` also fails a new test that comes out decorative or weak. A test that became not measurable is listed but doesn't fail the run, unless you list `"not measurable"` too.
+
+When tests improve, or a lower grade is intended, run `npx mustfail save` again and commit the file; it prints every grade it lowers. After a `--changed` run it updates only the tests that ran. The file holds test names and grades, never response data.
 
 ## Limits today
 
@@ -170,7 +204,7 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or o
 - **The suspects in a broken-setup warning are a shortlist.** Tests in one file run back to back, so the one that leaked state looks the same as its neighbours. The retry fixes the grades either way.
 - **mustfail repeats only the deciding run.** A test with a race in it can stop at a different step each time: a wait one run, an assertion the next. mustfail runs the deciding run of a strong or write-gated grade twice and counts the weaker result. Two runs catch such a race often, not always, and mustfail runs the deciding run of any other grade once.
 - **Two baseline runs** catch some flaky tests and miss others.
-- **Runtime:** a full run takes about 3 to 4 times your suite's runtime. Pass extra Playwright args to scope it.
+- **Runtime:** a full run takes about 3 to 4 times your suite's runtime. Use `--changed` or pass extra Playwright args to scope it.
 - **Tested on Playwright 1.50 to 1.65** (1.50, 1.53, 1.56, 1.59, 1.62 and 1.65, every example grade identical) and Node 20, 22 and 24, on Linux, macOS and Windows, with Chrome, Firefox and WebKit (every example grade identical in CI). Also run with Chrome/Chromium against Strapi's admin, settings and content-manager e2e tests.
 
 ## How this differs from similar tools
@@ -187,6 +221,7 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule or o
 ```
 npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/
+node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions
 ```
