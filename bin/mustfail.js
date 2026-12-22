@@ -419,19 +419,24 @@ async function main() {
   removeStaleWrappers(out);
   const wrapper = writeWrapper(configPath, out);
   // Ctrl-C, a closed terminal or a sleeping laptop that kills the run must not leave our config behind.
+  let stopping = false;
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    process.once(sig, () => {
+    process.on(sig, () => {
+      const kill = how => { try { child && child.kill(how); } catch {} };
+      // Asked twice (GitHub Actions sends SIGINT, then SIGTERM): do not wait any longer.
+      if (stopping) return kill('SIGTERM');
+      stopping = true;
       // Stop Playwright first (it shuts down its workers and web server), then remove our config.
       const done = () => { try { fs.rmSync(wrapper, { force: true }); } catch {} process.exit(sig === 'SIGINT' ? 130 : 143); };
       if (!child) return done();
       child.once('exit', done);
-      // Ctrl-C in a terminal already reached Playwright (same process group); a second SIGINT would make it
-      // skip its own cleanup, so give it a moment to stop by itself first.
-      // Always SIGINT: on SIGTERM Playwright exits at once and leaves the web server it started running, so the next
-      // run could reuse that old app.
-      const send = () => { try { child && child.kill('SIGINT'); } catch {} };
-      if (sig === 'SIGINT') setTimeout(send, 3000).unref(); else send();
-      setTimeout(() => { try { child && child.kill('SIGKILL'); } catch {} done(); }, 15000).unref();
+      // Always SIGINT first: it is what Playwright cleans up on. Ctrl-C in a terminal already reached it (same
+      // process group), and a second SIGINT would make it skip its own cleanup, so give it a moment to stop by itself.
+      if (sig === 'SIGINT') setTimeout(kill, 3000, 'SIGINT').unref(); else kill('SIGINT');
+      // Interrupted while its workers start, Playwright can wait minutes for one that never got the message. SIGTERM
+      // makes our reporter end that process, which still stops the web server (reporter.js). SIGKILL would not.
+      setTimeout(kill, 8000, 'SIGTERM').unref();
+      setTimeout(() => { kill('SIGKILL'); done(); }, 15000).unref();
     });
   }
   const started = Date.now();

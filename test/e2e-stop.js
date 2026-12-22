@@ -19,17 +19,22 @@ async function until(want, ms) {
 }
 (async () => {
   assert.equal(await up(), false, 'something already listens on port 4123');
-  for (const [sig, code] of [['SIGTERM', 143], ['SIGHUP', 143], ['SIGINT', 130]]) {
+  // The waits after the server answers cover Playwright starting its workers, when an interrupt can leave it stuck.
+  const cases = [...[0, 20, 40, 60, 100, 200, 500].map(ms => ['SIGTERM', 143, ms]), ['SIGHUP', 143, 500], ['SIGINT', 130, 500]];
+  for (const [sig, code, ms] of cases) {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mustfail-stop-'));
     const p = spawn(process.execPath, [path.join(ROOT, 'bin', 'mustfail.js'), 'run', '--yes', '--out', out], { cwd: path.join(ROOT, 'examples', 'cart'), stdio: 'ignore' });
     const ended = new Promise(r => p.once('exit', r));
     assert.ok(await until(true, 60000), 'the web server never started');
-    await sleep(500);
+    await sleep(ms);
+    const t0 = Date.now();
     p.kill(sig);
     assert.equal(await ended, code, `${sig}: exit code`);
-    assert.ok(await until(false, 5000), `${sig}: the web server is still running`);
+    const took = Date.now() - t0;
+    assert.ok(took < 14000, `${sig} after ${ms} ms: Playwright had to be killed`);
+    assert.ok(await until(false, 5000), `${sig} after ${ms} ms: the web server is still running (stopped in ${took} ms)`);
     assert.deepEqual(fs.readdirSync(out).filter(f => f.startsWith('playwright.mustfail')), [], `${sig}: the temporary config is left`);
     fs.rmSync(out, { recursive: true, force: true });
-    console.log(`ok   ${sig}: web server stopped, temporary config removed`);
+    console.log(`ok   ${sig} after ${ms} ms: web server stopped, temporary config removed (${took} ms)`);
   }
 })().catch(e => { console.error(e.message); process.exit(1); });
