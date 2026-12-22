@@ -8,7 +8,8 @@
   GitHub Actions.
 - **`mustfail save`** writes the last run's grades to `mustfail-grades.json`, a file to commit, and
   **`--fail-on weaker`** fails a run only when a test drops below its grade there. A grade listed beside `weaker`
-  counts only for tests not saved at that grade, such as new ones.
+  counts only for tests not saved at that grade, such as new ones. Saved tests that are gone (deleted, moved or renamed)
+  are listed.
 - `mustfail upload` says when a run was `--changed`, so a dashboard does not read the other tests as deleted.
 - `--only-changed` can no longer be passed through to Playwright: use `--changed`.
 

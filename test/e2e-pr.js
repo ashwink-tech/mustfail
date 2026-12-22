@@ -84,11 +84,34 @@ assert.deepEqual(Object.keys(graded()), ['total is right']);
 console.log('ok   a weakened helper fails its spec, and only that one runs');
 
 write(`tests/helpers/total.${ext}`, HELPER(true));
-write(`tests/new file.spec.${ext}`, fs.readFileSync(path.join(dir, `tests/page.spec.${ext}`), 'utf8').replace('page loads', 'new page loads'));
+write(`tests/new caf\u00e9.spec.${ext}`, fs.readFileSync(path.join(dir, `tests/page.spec.${ext}`), 'utf8').replace('page loads', 'new page loads'));
 mustfail('new spec', ['run', '--yes', '--changed=main', '--fail-on', 'weaker'], 0);
 assert.deepEqual(graded(), { 'new page loads': 'decorative' }, 'a new spec file git does not track yet is graded');
 mustfail('save after a partial run', ['save'], 0);
 assert.deepEqual(Object.values(savedGrades()), ['decorative', 'decorative', 'strong'], 'grades of tests that did not run are kept');
 assert.deepEqual(fs.readdirSync(dir).filter(f => f.startsWith('playwright.mustfail')), [], 'no temporary config is left');
+git('add', '-A'); git('commit', '-qm', 'new spec');
+mustfail('committed new spec', ['run', '--yes', '--changed=main', '--fail-on', 'weaker'], 0);
+assert.deepEqual(graded(), { 'new page loads': 'decorative' }, 'a file name outside ASCII is found once committed too');
 console.log('ok   a new spec is graded, passes "weaker", and is saved beside the others');
+
+// The setup project: every test depends on it and none imports it, so it is named and not graded.
+git('checkout', '-q', 'main'); git('checkout', '-qb', 'seed');
+write(`tests/helpers/seed.${ext}`, 'export const rows = 1;\n');
+write(`tests/all.setup.${ext}`, `import { test } from '@playwright/test';\nimport { rows } from './helpers/seed${ESM ? '.mts' : ''}';\ntest('seed', async () => { void rows; });\n`);
+out = mustfail('changed setup', ['run', '--yes', '--changed=main'], 0);
+assert.match(out, /all\.setup\.m?ts changed too[\s\S]*Nothing to grade/);
+git('add', '-A'); git('commit', '-qm', 'setup');
+write(`tests/helpers/seed.${ext}`, 'export const rows = 2;\n');
+out = mustfail('changed setup helper', ['run', '--yes', '--changed=seed'], 0);
+assert.match(out, /all\.setup\.m?ts changed too[\s\S]*Nothing to grade/, 'a setup file whose import changed is named');
+write(`tests/helpers/seed.${ext}`, 'export const rows = 1;\n');
+write(`tests/page.spec.${ext}`, fs.readFileSync(path.join(dir, `tests/page.spec.${ext}`), 'utf8').replace('page loads', 'page opens'));
+out = mustfail('renamed test', ['run', '--yes', '--changed=seed', '--fail-on', 'weaker'], 0);
+assert.match(out, /1 spec file\n/);
+assert.doesNotMatch(out, /changed too/, 'an unchanged setup file is not named');
+assert.match(out, /no longer there[^\n]*1 test\.\n[^\n]*page loads: was decorative/);
+out = mustfail('nothing past the base', ['run', '--yes', '--changed=HEAD', '-c', 'playwright.config.ts', '--', '--grep', 'total'], 0);
+assert.match(out, /Nothing to grade[\s\S]*no branch to compare/);
+console.log('ok   a changed setup project is named, not graded; a renamed test is listed');
 fs.rmSync(path.dirname(dir), { recursive: true, force: true });

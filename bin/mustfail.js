@@ -13,7 +13,7 @@ const { retryPlan, mergeRetry } = require('../lib/lost');
 const { GRADES } = require('../lib/report');
 const { confirmPlan, mergeConfirm } = require('../lib/confirm');
 const { compare, compareLines } = require('../lib/compare');
-const { branchPoint, changedSince, filesByProject } = require('../lib/changed');
+const { branchPoint, changedSince, filesByProject, plainGitPaths } = require('../lib/changed');
 const saved = require('../lib/saved');
 
 const LIB = path.join(__dirname, '..', 'lib');
@@ -361,14 +361,14 @@ function changedSpecs({ configPath, out, base, extra }) {
   // short name (RUNNER~1), nothing would match and a changed test would read as "nothing changed".
   const realConfig = fs.realpathSync.native(configPath);
   const dir = path.dirname(realConfig);
-  const listFile = path.join(out, 'changed.json');
-  fs.rmSync(listFile, { force: true });
+  const listFile = path.join(out, 'changed.json'), infoFile = path.join(out, 'preflight.json');
+  for (const f of [listFile, infoFile]) fs.rmSync(f, { force: true });
   let wrapper, res;
   try {
     wrapper = writeWrapper(realConfig, dir);
     res = spawnSync(process.execPath, [playwrightCli(configPath), 'test', '-c', wrapper, '--list', '--reporter=json', `--only-changed=${base.commit}`, ...extra], {
       cwd: process.cwd(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: listFile, MUSTFAIL_ROOT: dir, NODE_OPTIONS: nodeOptions() },
+      env: { ...plainGitPaths(process.env), PLAYWRIGHT_JSON_OUTPUT_NAME: listFile, MUSTFAIL_PREFLIGHT: infoFile, MUSTFAIL_ROOT: dir, NODE_OPTIONS: nodeOptions() },
     });
   } catch (e) {
     fail(`--changed could not write its temporary config next to yours (${e.code || e.message}).`);
@@ -378,13 +378,17 @@ function changedSpecs({ configPath, out, base, extra }) {
   const list = readJson(listFile);
   const errors = list ? (list.errors || []).map(e => e.message || '') : [(res.stderr || res.stdout || '').trim()];
   if (!list || errors.length) fail(`Playwright could not list the changed tests:\n${errors.join('\n').replace(/\u001b\[[\d;]*m/g, '').slice(-2000)}`);
-  const support = new Set((list.config.projects || []).flatMap(p => p.dependencies || []));
-  const teardown = new Set((list.config.projects || []).map(p => p.teardown).filter(Boolean));
-  const only = {}, shared = [];
+  // Which projects others depend on comes from the config: Playwright's JSON report does not say.
+  const support = new Set((readJson(infoFile)?.projects || []).flatMap(p => [...p.dependencies, ...(p.teardown ? [p.teardown] : [])]));
+  const only = {}, setup = [];
   for (const [project, files] of Object.entries(filesByProject(list))) {
     const found = files.map(f => path.resolve(list.config.rootDir, f));
-    if (support.has(project) || teardown.has(project)) shared.push(...found); else only[project] = found;
+    if (support.has(project)) setup.push(...found); else only[project] = found;
   }
+  // Playwright lists setup files beside every spec that needs them, changed or not. When it lists nothing else and
+  // none of them changed itself, something they import did.
+  const edited = setup.filter(f => changedSince(base.commit, f));
+  const shared = edited.length || Object.keys(only).length ? edited : setup;
   // Changes that can affect every test and that no import shows: named, not silently skipped.
   if (changedSince(base.commit, realConfig)) shared.unshift(realConfig);
   return { only: Object.keys(only).length ? only : null, shared: [...new Set(shared)] };
@@ -550,6 +554,7 @@ async function main() {
         fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
         writeHtml(files.html, graded, meta);
         console.log(`No spec file changed since ${against}, nor anything one imports. Nothing to grade.`);
+        if (base.atHead) console.log(`This checkout is at that commit, so there was no branch to compare. After a merge, name the commit before it: --changed HEAD~1`);
         return;
       }
       const specs = [...new Set(Object.values(only).flat())];
@@ -678,7 +683,7 @@ async function main() {
     }
     console.log(`Report: ${path.relative(process.cwd(), files.html)}  (${meta.seconds} s total)`);
     if (known) {
-      const result = saved.check(known, graded.results, opts.failOn);
+      const result = saved.check(known, { meta, results: graded.results }, opts.failOn);
       for (const line of saved.checkLines(result, opts.grades)) console.log(line);
       if (result.weaker.length || result.failing.length) process.exitCode = 1;
     } else if (opts.failOn?.length) {

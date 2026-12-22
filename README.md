@@ -185,7 +185,7 @@ npx mustfail save    # writes mustfail-grades.json: commit it
 npx mustfail run --fail-on weaker
 ```
 
-A test already decorative stays allowed; a strong test that drops to weak fails the run. To hold new tests to a standard as well, list grades beside it: `--fail-on weaker,decorative,weak` also fails a new test that comes out decorative or weak. A test that became not measurable is listed but doesn't fail the run, unless you list `"not measurable"` too.
+A test already decorative stays allowed; a strong test that drops to weak fails the run. To hold new tests to a standard as well, list grades beside it: `--fail-on weaker,decorative,weak` also fails a new test that comes out decorative or weak. A test that became not measurable is listed but doesn't fail the run, unless you list `"not measurable"` too. A saved test that is gone is listed too: a renamed test counts as new, so listing grades beside `weaker` is what stops a rename from hiding a drop.
 
 When tests improve, or a lower grade is intended, run `npx mustfail save` again and commit the file; it prints every grade it lowers. After a `--changed` run it updates only the tests that ran. The file holds test names and grades, never response data.
 

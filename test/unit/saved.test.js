@@ -23,7 +23,7 @@ test('a saved file reads back, one test per line in a stable order', t => {
 
 test('check: only a drop below the saved grade fails; the backlog does not', () => {
   const c = check(savedAs({ old: 'decorative', drop: 'strong', up: 'weak', lost: 'strong' }),
-    [res('old', 'decorative'), res('drop', 'weak'), res('up', 'strong'), res('lost', 'not measurable'), res('new', 'decorative')], ['weaker']);
+    { results: [res('old', 'decorative'), res('drop', 'weak'), res('up', 'strong'), res('lost', 'not measurable'), res('new', 'decorative')] }, ['weaker']);
   assert.deepEqual(c.weaker.map(x => x.title), ['drop']);
   assert.deepEqual(c.failing, []);
   assert.deepEqual(c.unranked.map(x => x.title), ['lost']);
@@ -32,19 +32,30 @@ test('check: only a drop below the saved grade fails; the backlog does not', () 
 
 test('check: a grade listed beside weaker counts for new tests, not for saved or improved ones', () => {
   const saved = savedAs({ old: 'decorative', up: 'decorative', was: 'not measurable' });
-  const c = check(saved, [res('old', 'decorative'), res('up', 'weak'), res('was', 'weak'), res('new', 'decorative')], ['weaker', 'decorative', 'weak']);
+  const c = check(saved, { results: [res('old', 'decorative'), res('up', 'weak'), res('was', 'weak'), res('new', 'decorative')] }, ['weaker', 'decorative', 'weak']);
   assert.deepEqual(c.weaker, []);
   assert.deepEqual(c.failing.map(x => x.title), ['was', 'new']);
 });
 
 test('checkLines: a failing run does not suggest saving improvements, which would save the drop too', () => {
   const saved = savedAs({ drop: 'strong', up: 'weak' });
-  const failed = checkLines(check(saved, [res('drop', 'weak'), res('up', 'strong')]), 'g.json').join('\n');
+  const failed = checkLines(check(saved, { results: [res('drop', 'weak'), res('up', 'strong')] }), 'g.json').join('\n');
   assert.match(failed, /1 test got weaker than in g\.json/);
   assert.match(failed, /drop: strong -> weak/);
   assert.doesNotMatch(failed, /stronger than saved/);
-  const passed = checkLines(check(saved, [res('drop', 'strong'), res('up', 'strong')]), 'g.json').join('\n');
+  const passed = checkLines(check(saved, { results: [res('drop', 'strong'), res('up', 'strong')] }), 'g.json').join('\n');
   assert.match(passed, /No test got weaker[\s\S]*1 test stronger than saved/);
+});
+
+test('check: a saved test that is gone is listed, only where the run looked, and does not fail', () => {
+  const saved = new Map([[key('gone'), 'strong'], [key('elsewhere', 'b.spec.ts'), 'weak']]);
+  const gone = meta => check(saved, { meta, results: [res('renamed', 'weak')] }, ['weaker']).gone.map(x => x.key);
+  assert.deepEqual(gone({}), [key('gone'), key('elsewhere', 'b.spec.ts')]);
+  assert.deepEqual(gone({ scope: 'changed' }), [key('gone')]);
+  assert.deepEqual(gone({ filtered: true }), []);
+  const c = check(saved, { meta: { scope: 'changed' }, results: [res('renamed', 'weak')] }, ['weaker']);
+  assert.deepEqual([c.weaker.length, c.failing.length], [0, 0]);
+  assert.match(checkLines(c, 'g.json').join('\n'), /no longer there[^\n]*1 test\.\n[^\n]*gone: was strong/);
 });
 
 test('update: a full run drops tests that are gone, and names the ones saved lower', () => {
@@ -70,7 +81,7 @@ test('update: a run narrowed by Playwright arguments drops nothing; another proj
 test('grades saved on Windows match a run on Linux', () => {
   const u = update(null, { results: [{ ...res('t', 'strong'), key: 'app › sub\\a.spec.ts › t' }] });
   assert.deepEqual([...u.grades.keys()], ['app › sub/a.spec.ts › t']);
-  assert.equal(check(u.grades, [res('t', 'weak', 'sub/a.spec.ts')]).weaker.length, 1);
+  assert.equal(check(u.grades, { results: [res('t', 'weak', 'sub/a.spec.ts')] }).weaker.length, 1);
 });
 
 test('narrows: a project or worker count keeps every test; a file, --grep or an unknown flag may not', () => {

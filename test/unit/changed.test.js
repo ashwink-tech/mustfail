@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawnSync } = require('child_process');
-const { branchPoint, changedSince, filesByProject, _internal: { candidates } } = require('../../lib/changed');
+const { branchPoint, changedSince, filesByProject, plainGitPaths, _internal: { candidates } } = require('../../lib/changed');
 
 function repo(t) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-changed-'));
@@ -24,7 +24,7 @@ test('branchPoint: where the branch left main, not where main is now', t => {
   r.git('checkout', '-qb', 'feature'); r.commit('b');
   r.git('checkout', '-q', 'main'); r.commit('c');
   r.git('checkout', '-q', 'feature');
-  assert.deepEqual(branchPoint(null, { cwd: r.cwd, env: {} }), { ref: 'main', commit: left });
+  assert.deepEqual(branchPoint(null, { cwd: r.cwd, env: {} }), { ref: 'main', commit: left, atHead: false });
   assert.equal(branchPoint('main', { cwd: r.cwd, env: {} }).commit, left);
 });
 
@@ -58,6 +58,22 @@ test('changedSince: committed and uncommitted changes to one file', t => {
   assert.equal(changedSince(first, file), false);
   fs.writeFileSync(file, 'changed');
   assert.equal(changedSince(first, file), true);
+});
+
+test('branchPoint: says when the checkout has no commits past its base', t => {
+  const r = repo(t);
+  const first = r.commit('a'); r.commit('b');
+  assert.equal(branchPoint('HEAD', { cwd: r.cwd, env: {} }).atHead, true);
+  assert.equal(branchPoint(first, { cwd: r.cwd, env: {} }).atHead, false);
+});
+
+test('plainGitPaths: git names files outside ASCII as they are, and config already in the environment stays', t => {
+  const r = repo(t);
+  const first = r.commit('a'); r.commit('caf\u00e9.spec.ts');
+  const names = env => require('child_process').spawnSync('git', ['diff', '--name-only', first], { cwd: r.cwd, encoding: 'utf8', env }).stdout.trim();
+  const env = plainGitPaths({ ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.quotePath', GIT_CONFIG_VALUE_0: 'true' });
+  assert.equal(names(env).normalize('NFC'), 'caf\u00e9.spec.ts');
+  assert.equal(env.GIT_CONFIG_COUNT, '2');
 });
 
 test('filesByProject: each file once per project, nested suites included', () => {
