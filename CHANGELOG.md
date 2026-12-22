@@ -5,20 +5,22 @@
 - **`--experimental halve-list` picks the list the test is about.** It used to cut the page's main list, the
   largest list in any response the test read. In an admin app that is often the home page's widget (every test
   lands there after signing in) or the app's own config (content types, field layouts). On Strapi's
-  content-manager tests, 12 of 13 notes pointed at such a list. Now it skips lists that describe the app (URL
-  segments or keys like `init`, `configuration`, `settings`, `layouts`, `locales`, `*-meta`) and lists inside one
-  row (a rich-text field's blocks), and prefers, in order: a list whose rows the assertions read, one fetched in
+  content-manager tests, 12 of 13 notes pointed at such a list. Now it skips lists inside one row (a rich-text field's
+  blocks) and lists that look like the app's own setup (URL segments or keys like `init`, `configuration`, `settings`,
+  `layouts`, `locales`, `*-meta`), unless the test's body fetches one and its assertions read it. It prefers, in order: a list whose rows the assertions read, one fetched in
   the test body, one fewer tests fetch, one the test fetched more often, then the longer one. Empty-list and the
   other faults still use the main list, so no other grade changes.
 - **No note when the match was a coincidence.** If every row an assertion matches is in the dropped half and the
   test stays green, it read that text somewhere else on the page (a heading, a menu), so the list is not what it
   checks and the note is left out. A check on the whole table, or a locator matching every row, matches kept rows
   too and still counts as reading the list.
-- **No note for a test with an exact count** (`toHaveCount(n)`, `toHaveLength(n)`). Its list may have been one row
-  already (a filtered result), so halving changed nothing it counts. `not.toHaveCount(0)` is not an exact count.
+- **No note for a test that counts rows** (`toHaveCount(n)` or `toHaveLength(n)`, n above 0). Its list may have been one row
+  already (a filtered result), so halving changed nothing it counts. `not.toHaveCount(0)`
+  and `toHaveCount(0)` count no rows, so the note stays for them.
 - Results on Strapi's content-manager tests (16 tests): notes 13 to 2, and one test raised from unproven to strong
   (its `toHaveCount(3)` failed with half the rows gone). The examples keep the same notes and every grade.
-- The `toHaveCount` suggestion names the list halve-list cut.
+- The `toHaveCount` suggestion names the list halve-list cut, and a test that has only `not.toHaveCount(0)` gets it too.
+- A grade raised by a text check no longer says the test checks how many rows there are.
 
 ## 0.1.0-alpha.49 (shared fixtures packages, whole-response faults, experimental halve-list)
 

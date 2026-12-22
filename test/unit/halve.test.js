@@ -55,7 +55,7 @@ const info = (extra = {}) => ({ [KEY]: { title: 't', file: 'a.spec.ts', line: 1,
 const run = (rows, extra) => grade({ info: info(extra), excluded: {}, tests: {} }, { rootDir: '', rows }).results[0];
 const blackout = () => faultRow(KEY, { op: 'blackout' }, { applied: 5, error: 'Error: expect(locator).toHaveText() failed', errorKind: 'assertion' });
 const value = { op: 'change-value', endpoint: LIST, path: ['tasks', '*', 'title'], linked: true };
-const halve = { op: 'halve-list', endpoint: LIST, path: ['tasks'], mainList: true, of: 3 };
+const halve = { op: 'halve-list', endpoint: LIST, path: ['tasks'], of: 3, touched: true };
 const ASSERT = 'Error: expect(locator).toHaveText(expected) failed';
 const COUNT = 'Error: expect(locator).toHaveCount(expected) failed';
 
@@ -69,8 +69,7 @@ test('a test that reads the list and stays green with half the rows gone keeps i
 });
 
 test('no note for a test whose assertions do not read the list', () => {
-  const r = run([blackout(), faultRow(KEY, value, { error: ASSERT, errorKind: 'assertion' }), faultRow(KEY, halve, { status: 'passed' })],
-    { mainList: { endpoint: LIST, path: ['tasks'], touched: false, checked: false } });
+  const r = run([blackout(), faultRow(KEY, value, { error: ASSERT, errorKind: 'assertion' }), faultRow(KEY, { ...halve, touched: undefined }, { status: 'passed' })]);
   assert.equal(r.grade, 'strong');
   assert.ok(!r.notes.some(n => /second half/.test(n)));
   assert.equal(r.halveSurvived, undefined);
@@ -112,8 +111,8 @@ const { suggest } = require('../../lib/suggest');
 const TASKS = 'GET http://app.test/api/tasks';
 const lists = [{ loc: "getByTestId('nav-item')", n: 4, endpoint: 'GET http://app.test/api/menu', path: ['items'] },
   { loc: "getByTestId('task-row')", n: 3, endpoint: TASKS, path: ['tasks'] }];
-const suggestFor = (mainList, extra = {}) => {
-  const p = { info: { [KEY]: { fixes: { lists }, mainList, expects: ['toBeVisible'] } }, tests: { [KEY]: { faults: [{ op: 'blackout' }] } } };
+const suggestFor = (halveList, extra = {}, expects = ['toBeVisible']) => {
+  const p = { info: { [KEY]: { fixes: { lists }, mainList: halveList, halveList, expects } }, tests: { [KEY]: { faults: [{ op: 'blackout' }] } } };
   const r = { key: KEY, title: 't', file: 'a.spec.ts', line: 1, grade: 'unproven', reason: '', notes: [], halveSurvived: true, ...extra };
   suggest({ results: [r] }, p, '');
   return (r.suggestions || []).find(s => s.kind === 'check-row-count');
@@ -175,6 +174,8 @@ test('lists that describe the app (content types, layouts, settings, locales) ar
   assert.ok(isConfigList(at('/content-manager/content-types-settings'), ['data']));
   assert.ok(isConfigList(at('/admin/guided-tour-meta'), ['data', 'schemas']));
   assert.ok(isConfigList(at('/i18n/locales'), []));
+  assert.ok(!isConfigList(at('/api/places'), ['features']), 'GeoJSON rows are data');
+  assert.ok(!isConfigList(at('/api/menu'), ['items']), 'so is a restaurant menu');
   assert.ok(!isConfigList(at('/content-manager/collection-types/api::author.author'), ['results']));
   assert.ok(!isConfigList(at('/api/tasks'), ['tasks']), 'a word inside a longer segment does not count');
   assert.ok(!isConfigList(at('/api/settings-history/entries'), ['entries']));
@@ -260,13 +261,47 @@ test('no note for a test that already has a count assertion: the list it counts 
   assert.equal(r.halveSurvived, undefined);
 });
 
-test('the planner marks an exact count, not a not-empty check', () => {
-  const plan = expects => {
-    const r = row({ title: 'counts', endpoints: [endpoint('GET', '/api/tasks', { body: { tasks: names('a', 'b') } })], expects });
-    return buildPlan({ rows: twice(r), setupProjects: [] }, { maxTargeted: 3 }).info[r.key];
+test('the planner marks a count of rows that are there, not a check that something is gone or not empty', () => {
+  const plan = asserted => {
+    const r = row({ title: 'counts', endpoints: [endpoint('GET', '/api/tasks', { body: { tasks: names('a', 'b') } })], asserted });
+    return buildPlan({ rows: twice(r), setupProjects: [] }, { maxTargeted: 3, experimental: ['halve-list'] }).info[r.key];
   };
-  assert.equal(plan([{ matcher: 'toHaveCount', ms: 5, failed: false }]).countsRows, true);
-  assert.equal(plan([{ matcher: 'toHaveCount', negated: true, ms: 5, failed: false }]).countsRows, undefined, 'not.toHaveCount(0) only says the list is not empty');
+  assert.equal(plan([{ t: '2', m: 'toHaveCount', k: 'count' }]).countsRows, true);
+  assert.equal(plan([{ t: '3', m: 'not.toHaveCount', k: 'count' }]).countsRows, undefined);
+  assert.equal(plan([{ t: 'a', m: 'toHaveCount' }]).countsRows, undefined, 'the text of a counted row is no count');
+});
+
+test('a counted number is not taken for a value the test reads', () => {
+  const r = row({ title: 'n', endpoints: [endpoint('GET', '/api/tasks', { body: { tasks: [{ id: 7, title: 'x' }, { id: 8, title: 'y' }] } })],
+    asserted: [{ t: '7', m: 'toHaveCount', k: 'count' }] });
+  const p = buildPlan({ rows: twice(r), setupProjects: [] }, { maxTargeted: 3, experimental: ['halve-list'] });
+  assert.equal(p.tests[r.key].faults.find(f => f.op === 'halve-list').touched, undefined);
+});
+
+test('a settings or permissions list is cut only by a test that reads it in its body, and when no data list is there', () => {
+  const perms = o => endpoint('GET', '/api/permissions', { body: { permissions: names('Can edit', 'Can publish', 'Can delete') }, ...o });
+  const reads = [{ t: 'Can edit', m: 'toBeVisible', at: 'a.spec.ts:3', loc: 'x' }];
+  assert.equal(pick([perms()], reads).endpoint, 'GET http://app.test/api/permissions');
+  assert.equal(pick([perms({ inBody: 0 })], reads), undefined, 'loaded in setup: the frame of the app');
+  assert.equal(pick([perms()], []), undefined, 'not read');
+  assert.equal(pick([perms(), endpoint('GET', '/api/users', { body: { users: names('Ann', 'Bob') } })], reads).endpoint, 'GET http://app.test/api/users');
+});
+
+test('two value checks without a place are two checks, not one', () => {
+  const tasks = names('Write report', 'Pay rent', 'Call mum', 'Book train');
+  const f = pick([endpoint('GET', '/api/tasks', { body: { tasks } })],
+    [{ t: 'Write report', m: 'toBe', k: 'value' }, { t: 'Book train', m: 'toBe', k: 'value' }]);
+  assert.equal(f.readsDropped, true, 'the second one reads only a dropped row');
+});
+
+test('a test that checks the list is not empty still gets the exact-count suggestion', () => {
+  assert.ok(suggestFor({ endpoint: TASKS, path: ['tasks'] }, {}, ['toHaveCount']));
+});
+
+test('a raise by a text check does not claim the test counts rows', () => {
+  const r = run([blackout(), faultRow(KEY, value, { status: 'passed' }), faultRow(KEY, halve, { error: 'Error: expect(locator).toHaveText(expected) failed', errorKind: 'assertion' })]);
+  assert.equal(r.grade, 'strong');
+  assert.match(r.reason, /dropped in GET \/api\/tasks: an assertion failed without the missing rows\.$/);
 });
 
 test('a check on the whole table reads kept rows too, so it never marks the dropped rows as read', () => {
