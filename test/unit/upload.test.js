@@ -57,3 +57,9 @@ test('noticeLine: the notice from the server is printed, as a warning annotation
   assert.equal(noticeLine({ notice: 42 }, {}), null);
   assert.equal(noticeLine(null, {}), null);
 });
+
+test('trim: a --changed run says so, and any other run sends no scope', () => {
+  assert.equal(trim({ meta: { scope: 'changed', base: 'origin/main', filtered: true }, results: [] }).meta.scope, 'changed');
+  assert.equal('scope' in trim({ meta: { filtered: true }, results: [] }).meta, false);
+  assert.equal('base' in trim({ meta: { scope: 'changed', base: 'origin/main' }, results: [] }).meta, false);
+});

@@ -1,8 +1,15 @@
 name: ci
+# A branch with a pull request is checked by its pull_request run; a push run as well would run every job twice.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# A new push to a pull request replaces the run of the one before it. Runs on main all finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   unit:
@@ -42,7 +49,11 @@ jobs:
         if: matrix.browser != 'chrome'
         working-directory: examples/tasks
         run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node test/e2e-stop.js
       - run: node test/e2e.js
+      # --changed, save and --fail-on weaker, in a git repository of their own.
+      - run: node test/e2e-pr.js
+      - run: node test/e2e-pr.js --esm
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

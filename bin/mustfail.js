@@ -13,6 +13,8 @@ const { retryPlan, mergeRetry } = require('../lib/lost');
 const { GRADES } = require('../lib/report');
 const { confirmPlan, mergeConfirm } = require('../lib/confirm');
 const { compare, compareLines } = require('../lib/compare');
+const { branchPoint, changedSince, filesByProject, plainGitPaths } = require('../lib/changed');
+const saved = require('../lib/saved');
 
 const LIB = path.join(__dirname, '..', 'lib');
 const HELP = `mustfail: find Playwright tests that stay green when the app is broken.
@@ -20,6 +22,8 @@ const HELP = `mustfail: find Playwright tests that stay green when the app is br
 Usage:
   npx mustfail run [options] [-- <extra playwright test args>]
   npx mustfail fix [--dry-run] [-o <dir>]   Apply the last run's fix suggestions that need no judgment
+  npx mustfail save [--grades <file>]       Save the last run's grades to a file you commit, for
+                                            --fail-on weaker
   npx mustfail upload --server <url> --key <key> [--project <name>] [--no-authors] [-o <dir>]
                                             Send the last run's grades to a mustfail cloud dashboard
                                             (names, grades, reasons, git branch and commit, and who last
@@ -29,6 +33,9 @@ Usage:
 Options:
   -c, --config <file>        Playwright config (default: playwright.config.{ts,js,mts,mjs,cjs,cts})
   -o, --out <dir>            Output folder (default: .mustfail)
+      --changed [ref]        Grade only the spec files this branch changed, or whose imports it changed.
+                             Compared with where the branch left the pull request's target (in CI) or
+                             origin's default branch, or with the ref you name
       --max-targeted <n>     Targeted faults per test after the blackout (default: 3)
       --experimental <names> Faults still being validated, comma-separated. halve-list: drop the second
                              half of the rows of the list the test reads; never lowers a grade
@@ -36,7 +43,10 @@ Options:
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
       --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
       --fail-on <grades>     Exit with code 1 if any test gets one of these grades
-                             (comma-separated, e.g. decorative,weak) — for CI
+                             (comma-separated, e.g. decorative,weak) — for CI. "weaker" fails only tests
+                             graded lower than in the saved grades file; a grade listed beside it then
+                             counts only for tests not saved at that grade, such as new ones
+      --grades <file>        The saved grades file (default: ${saved.FILE})
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
@@ -47,7 +57,8 @@ requests, including writes the fault does not target.
 
 Examples:
   npx mustfail run
-  npx mustfail run -- --project=chromium tests/checkout`;
+  npx mustfail run -- --project=chromium tests/checkout
+  npx mustfail run --yes --changed --fail-on weaker`;
 
 function parseArgs(argv) {
   if (argv[0] === '-h' || argv[0] === '--help') argv = ['help', ...argv.slice(1)];
@@ -62,7 +73,7 @@ function parseArgs(argv) {
     if (!Number.isFinite(n) || n < 0) fail(`${name} needs a number, got: ${argv[i]}`);
     return n;
   };
-  const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, experimental: [], extra: [] };
+  const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, changed: false, baseRef: null, grades: saved.FILE, experimental: [], extra: [] };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { opts.extra = argv.slice(i + 1); break; }
@@ -80,9 +91,17 @@ function parseArgs(argv) {
     else if (a === '--no-confirm') opts.confirm = false;
     else if (a === '--fail-on') {
       opts.failOn = value(++i, a).split(',').map(g => g.trim().toLowerCase()).filter(Boolean);
-      const bad = opts.failOn.filter(g => !GRADES.includes(g));
-      if (bad.length) fail(`--fail-on: unknown grade ${bad.join(', ')}. Grades: ${GRADES.join(', ')}.`);
+      const bad = opts.failOn.filter(g => g !== 'weaker' && !GRADES.includes(g));
+      if (bad.length) fail(`--fail-on: unknown grade ${bad.join(', ')}. Grades: ${GRADES.join(', ')}; or weaker, against saved grades.`);
     }
+    // The ref is optional: `--changed`, `--changed origin/main` or `--changed=origin/main`.
+    else if (a === '--changed' || a.startsWith('--changed=')) {
+      opts.changed = true;
+      if (a !== '--changed') opts.baseRef = a.slice('--changed='.length);
+      else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) opts.baseRef = argv[++i];
+      if (opts.baseRef !== null && !/^[^-\s]\S*$/.test(opts.baseRef)) fail(`--changed: not a branch or commit: ${opts.baseRef || '(empty)'}`);
+    }
+    else if (a === '--grades') opts.grades = value(++i, a);
     else if (a === '--yes' || a === '-y') opts.yes = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--server') opts.server = value(++i, a);
@@ -98,6 +117,7 @@ function parseArgs(argv) {
     '-x': 'fault runs are meant to fail; it would stop the run early', '--ui': 'mustfail runs headless from the command line',
     '--debug': 'mustfail runs headless from the command line', '--list': 'mustfail lists tests itself',
     '-u': 'fault runs must not rewrite your snapshots', '--update-snapshots': 'fault runs must not rewrite your snapshots',
+    '--only-changed': 'use mustfail\'s own: npx mustfail run --changed [ref]',
     '--last-failed': 'fault runs change which tests failed last, so the phases would run different tests',
     '--global-timeout': 'mustfail runs each test several times; it scales your config\'s globalTimeout itself' };
   for (const a of opts.extra) {
@@ -176,7 +196,8 @@ function removeStaleWrappers(dir) {
     if (!alive) { try { fs.rmSync(path.join(dir, f), { force: true }); } catch {} }
   }
 }
-function writeWrapper(configPath, outDir) {
+// `only` limits each project to some spec files: { project name: [absolute paths] } (--changed).
+function writeWrapper(configPath, outDir, only = null) {
   const dir = path.dirname(configPath);
   // The wrapper is plain JavaScript whatever the user's config is written in (Playwright compiles the
   // config it loads). .mjs/.cjs fix its module type by name, so it does not depend on which package.json
@@ -200,6 +221,12 @@ const FS = require('fs');
 const PATH = require('path');
 const loaded = require(${userFile});
 const raw = loaded.default || loaded;`;
+  // Each file as a pattern that matches its absolute path and nothing else.
+  const pattern = f => `^${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+  // `only` holds real paths; the run may reach the same files through a link, so both spellings match.
+  const real = path.dirname(fs.realpathSync.native(configPath));
+  const spellings = f => [...new Set([f, path.join(dir, path.relative(real, f))])];
+  const patterns = only && Object.fromEntries(Object.entries(only).map(([name, list]) => [name, list.flatMap(spellings).map(pattern)]));
   const body = `${head}
 // Relative paths in the user's config are relative to its folder; this file sits elsewhere.
 const USER_DIR = ${JSON.stringify(dir)};
@@ -246,9 +273,13 @@ const actionMs = Number(process.env.MUSTFAIL_ACTION_MS || 0);
 // Projects other projects depend on (login, seeding, teardown) run once, not once per repeat: their
 // repeats would all run up front, before the first real test, as so many extra logins.
 const support = new Set((user.projects || []).flatMap(p => [...(p.dependencies || []), ...(p.teardown ? [p.teardown] : [])]));
+// --changed: the spec files each project runs. Projects others depend on keep all of theirs.
+const ONLY = ${JSON.stringify(patterns)};
+const exactly = p => new RegExp(p, process.platform === 'win32' ? 'i' : '');
+const onlyFiles = name => (ONLY ? { testMatch: ONLY[name] ? ONLY[name].map(exactly) : /(?!)/ } : {});
 const projects = user.projects && user.projects.map(p => ({
   ...p,
-  ...(support.has(p.name) ? { repeatEach: 1 } : {}),
+  ...(support.has(p.name) ? { repeatEach: 1 } : onlyFiles(p.name || '')),
   ...(actionMs ? { use: { ...(p.use || {}), actionTimeout: actionMs } } : {}),
 }));
 ${IS_MODULE ? 'export default' : 'module.exports ='} {
@@ -265,7 +296,7 @@ ${IS_MODULE ? 'export default' : 'module.exports ='} {
   repeatEach: Number(process.env.MUSTFAIL_REPEAT || 1),
   expect: { ...(user.expect || {}), ...(expectMs ? { timeout: Math.min(userExpect, expectMs) } : {}) },
   ...(actionMs ? { use: { ...(user.use || {}), actionTimeout: actionMs, navigationTimeout: Math.max(actionMs, 30000) } } : {}),
-  ...(projects ? { projects } : {}),
+  ...(projects ? { projects } : onlyFiles('')),
 };
 `;
   fs.writeFileSync(wrapper, body);
@@ -321,6 +352,48 @@ function preflight({ configPath, wrapper, extra, out }) {
   return { ...info, perProject, total };
 }
 
+// --changed: the spec files to grade, per project (`only`: null when the branch changed none), and the changed
+// files that every test depends on without importing them (`shared`: the config, a setup project). The list comes from
+// Playwright's --only-changed, which reads git from the folder of the config it is given: the wrapper goes next to
+// the user's config for this one listing (no test runs), so a new spec file git does not track yet is seen too.
+function changedSpecs({ configPath, out, base, extra }) {
+  // By its real path: git reports real paths, and Playwright compares them as text. Through a link, or a Windows
+  // short name (RUNNER~1), nothing would match and a changed test would read as "nothing changed".
+  const realConfig = fs.realpathSync.native(configPath);
+  const dir = path.dirname(realConfig);
+  const listFile = path.join(out, 'changed.json'), infoFile = path.join(out, 'preflight.json');
+  for (const f of [listFile, infoFile]) fs.rmSync(f, { force: true });
+  let wrapper, res;
+  try {
+    wrapper = writeWrapper(realConfig, dir);
+    res = spawnSync(process.execPath, [playwrightCli(configPath), 'test', '-c', wrapper, '--list', '--reporter=json', `--only-changed=${base.commit}`, ...extra], {
+      cwd: process.cwd(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+      env: { ...plainGitPaths(process.env), PLAYWRIGHT_JSON_OUTPUT_NAME: listFile, MUSTFAIL_PREFLIGHT: infoFile, MUSTFAIL_ROOT: dir, NODE_OPTIONS: nodeOptions() },
+    });
+  } catch (e) {
+    fail(`--changed could not write its temporary config next to yours (${e.code || e.message}).`);
+  } finally {
+    if (wrapper) fs.rmSync(wrapper, { force: true });
+  }
+  const list = readJson(listFile);
+  const errors = list ? (list.errors || []).map(e => e.message || '') : [(res.stderr || res.stdout || '').trim()];
+  if (!list || errors.length) fail(`Playwright could not list the changed tests:\n${errors.join('\n').replace(/\u001b\[[\d;]*m/g, '').slice(-2000)}`);
+  // Which projects others depend on comes from the config: Playwright's JSON report does not say.
+  const support = new Set((readJson(infoFile)?.projects || []).flatMap(p => [...p.dependencies, ...(p.teardown ? [p.teardown] : [])]));
+  const only = {}, setup = [];
+  for (const [project, files] of Object.entries(filesByProject(list))) {
+    const found = files.map(f => path.resolve(list.config.rootDir, f));
+    if (support.has(project)) setup.push(...found); else only[project] = found;
+  }
+  // Playwright lists setup files beside every spec that needs them, changed or not. When it lists nothing else and
+  // none of them changed itself, something they import did.
+  const edited = setup.filter(f => changedSince(base.commit, f));
+  const shared = edited.length || Object.keys(only).length ? edited : setup;
+  // Changes that can affect every test and that no import shows: named, not silently skipped.
+  if (changedSince(base.commit, realConfig)) shared.unshift(realConfig);
+  return { only: Object.keys(only).length ? only : null, shared: [...new Set(shared)] };
+}
+
 function isLocalUrl(u) {
   try { return ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(new URL(u).hostname); } catch { return true; }
 }
@@ -370,6 +443,39 @@ function runFix(opts) {
   if (!opts.dryRun && files.length) console.log('\nRun `npx mustfail run` again to see the new grades. Review the changes with `git diff` first.');
 }
 
+// `mustfail save`: write the last report's grades to the file --fail-on weaker reads.
+function runSave(opts) {
+  const reportFile = path.resolve(opts.out, 'report.json');
+  let report;
+  try { report = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { fail(`No report at ${reportFile}. Run \`npx mustfail run\` first.`); }
+  if (!report.results.length) { console.log('The last run graded no tests, so there is nothing to save.'); return; }
+  const file = path.resolve(opts.grades);
+  if (saved.mostlyBroken(report.results)) {
+    fail('Most tests in the last run failed with no fault at all, so its grades say nothing. Nothing was saved.\nCheck the app is up and the suite passes on its own (npx playwright test), then run mustfail again.');
+  }
+  const before = savedGrades(file);
+  const used = report.meta?.experimental || [];
+  // After a full run every grade is replaced, so there is nothing to mix.
+  const partial = report.meta?.filtered || report.meta?.scope === 'changed';
+  const mismatch = before && partial && saved.experimentalMismatch(before, used);
+  if (mismatch) fail(`The grades in ${opts.grades} ${mismatch}. Nothing was saved.\nRun the same way as before, or save from a full run.`);
+  const u = saved.update(before, report);
+  try { saved.writeSaved(file, u.grades, used); } catch (e) { fail(`Cannot write ${opts.grades}: ${e.message}`); }
+  console.log(`Saved ${u.grades.size} grades to ${opts.grades} (${u.added} new, ${u.changed} changed, ${u.removed} removed).`);
+  if (u.lowered.length) {
+    console.log('Saved at a lower grade than before, or no longer measurable:');
+    for (const t of u.lowered) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from} -> ${t.grade}`);
+  }
+  if (u.kept.length) {
+    console.log('Kept the grade saved before, since the last run could not judge these (they failed or wavered with no fault, or were skipped):');
+    for (const t of u.kept) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from}`);
+  }
+  console.log(`Commit it, and run \`npx mustfail run --fail-on weaker${used.length ? ` --experimental ${used.join(',')}` : ''}\` in CI.`);
+}
+function savedGrades(file) {
+  try { return saved.readSaved(file); } catch (e) { fail(e.message); }
+}
+
 // `mustfail upload`: send the last report's grades to a mustfail cloud server.
 async function runUpload(opts) {
   const { upload, noticeLine } = require('../lib/upload');
@@ -385,14 +491,24 @@ async function runUpload(opts) {
   } catch (e) { fail(e.message); }
 }
 
+const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.cmd || opts.cmd === 'help') { console.log(HELP); return; }
   if (opts.cmd === 'version') { console.log(require('../package.json').version); return; }
   if (opts.cmd === 'fix') return runFix(opts);
+  if (opts.cmd === 'save') return runSave(opts);
   if (opts.cmd === 'upload') return runUpload(opts);
   if (opts.cmd !== 'run') fail(`Unknown command: ${opts.cmd}\n\n${HELP}`);
 
+  // Read before the run: a missing or broken file should not cost a whole run to find out.
+  const known = opts.failOn?.includes('weaker') ? savedGrades(path.resolve(opts.grades)) : null;
+  if (opts.failOn?.includes('weaker') && !known) {
+    fail(`--fail-on weaker compares with saved grades, and there is no ${opts.grades}.\nMake one from a full run: npx mustfail run, then npx mustfail save. Commit the file.`);
+  }
+  const mismatch = known && saved.experimentalMismatch(known, opts.experimental);
+  if (mismatch) fail(`The grades in ${opts.grades} ${mismatch}.\nRun the same way as they were saved, or save them again from a full run.`);
   const configPath = findConfig(opts.config);
   const { playwrightVersion, isModule } = checkProject(configPath);
   IS_MODULE = !!isModule;
@@ -419,22 +535,56 @@ async function main() {
   removeStaleWrappers(out);
   const wrapper = writeWrapper(configPath, out);
   // Ctrl-C, a closed terminal or a sleeping laptop that kills the run must not leave our config behind.
+  let stopping = false;
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    process.once(sig, () => {
+    process.on(sig, () => {
+      const kill = how => { try { child && child.kill(how); } catch {} };
+      // Asked twice (GitHub Actions sends SIGINT, then SIGTERM): do not wait any longer.
+      if (stopping) return kill('SIGTERM');
+      stopping = true;
       // Stop Playwright first (it shuts down its workers and web server), then remove our config.
       const done = () => { try { fs.rmSync(wrapper, { force: true }); } catch {} process.exit(sig === 'SIGINT' ? 130 : 143); };
       if (!child) return done();
       child.once('exit', done);
-      // Ctrl-C in a terminal already reached Playwright (same process group); a second SIGINT would make it
-      // skip its own cleanup, so give it a moment to stop by itself first.
-      const send = () => { try { child && child.kill(sig === 'SIGHUP' ? 'SIGTERM' : sig); } catch {} };
-      if (sig === 'SIGINT') setTimeout(send, 3000).unref(); else send();
-      setTimeout(() => { try { child && child.kill('SIGKILL'); } catch {} done(); }, 15000).unref();
+      // Always SIGINT first: it is what Playwright cleans up on. Ctrl-C in a terminal already reached it (same
+      // process group), and a second SIGINT would make it skip its own cleanup, so give it a moment to stop by itself.
+      if (sig === 'SIGINT') setTimeout(kill, 3000, 'SIGINT').unref(); else kill('SIGINT');
+      // Interrupted while its workers start, Playwright can wait minutes for one that never got the message. SIGTERM
+      // makes our reporter end that process, which still stops the web server (reporter.js). SIGKILL would not.
+      setTimeout(kill, 8000, 'SIGTERM').unref();
+      setTimeout(() => { kill('SIGKILL'); done(); }, 15000).unref();
     });
   }
   const started = Date.now();
   try {
     console.log(`mustfail: Playwright ${playwrightVersion}, config ${path.relative(process.cwd(), configPath) || configPath}`);
+    const scope = { ...(saved.narrows(opts.extra) ? { filtered: true } : {}), ...(opts.experimental.length ? { experimental: opts.experimental } : {}) };
+    if (opts.changed) {
+      let base;
+      try { base = branchPoint(opts.baseRef, { cwd: path.dirname(configPath) }); } catch (e) { fail(e.message); }
+      Object.assign(scope, { scope: 'changed', base: base.ref, baseCommit: base.commit });
+      const { only, shared } = changedSpecs({ configPath, out, base, extra: opts.extra });
+      const against = `${base.ref} (${base.commit.slice(0, 7)})`;
+      if (shared.length) {
+        console.log(`Note: ${shared.map(f => path.relative(process.cwd(), f)).join(', ')} changed too, which can affect any test. Only a full run checks the others.`);
+      }
+      if (!only) {
+        // The old report goes: `upload` or `save` after this must not send or keep grades from another run.
+        for (const f of Object.values(files)) fs.rmSync(f, { force: true });
+        const graded = { counts: {}, results: [] };
+        const meta = { when: stamp(), playwright: playwrightVersion, seconds: Math.round((Date.now() - started) / 1000), root: '.', ...scope };
+        fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
+        writeHtml(files.html, graded, meta);
+        console.log(`No spec file changed since ${against}, nor anything one imports. Nothing to grade.`);
+        if (base.atHead) console.log(`This checkout is at that commit, so there was no branch to compare. After a merge, name the commit before it: --changed HEAD~1`);
+        return;
+      }
+      const specs = [...new Set(Object.values(only).flat())];
+      console.log(`Changed since ${against}: ${specs.length} spec file${specs.length === 1 ? '' : 's'}`);
+      for (const f of specs.slice(0, 20)) console.log(`  ${path.relative(process.cwd(), f)}`);
+      if (specs.length > 20) console.log(`  and ${specs.length - 20} more`);
+      writeWrapper(configPath, out, only);
+    }
     const pre = preflight({ configPath, wrapper, extra: opts.extra, out });
     const support = new Set(pre.projects.flatMap(p => [...p.dependencies, ...(p.teardown ? [p.teardown] : [])]));
     const selected = Object.keys(pre.perProject);
@@ -540,23 +690,33 @@ async function main() {
     for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; delete r.emptyListSurvived; delete r.halveSurvived; }
     const since = compare(previous, graded);
     if (since) graded.since = since;
-    const meta = { when: new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC', playwright: playwrightVersion,
+    const meta = { when: stamp(), playwright: playwrightVersion,
       seconds: Math.round((Date.now() - started) / 1000),
       // Suggestion paths are relative to this folder (Playwright's rootDir), itself relative to here.
-      root: path.relative(process.cwd(), (faults && faults.rootDir) || process.cwd()) || '.' };
+      root: path.relative(process.cwd(), (faults && faults.rootDir) || process.cwd()) || '.', ...scope };
     fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
     writeHtml(files.html, graded, meta);
     printConsole(graded);
     for (const line of compareLines(since)) console.log(line);
     if (since) console.log('');
-    const broken = graded.results.filter(r => /^Fails without any fault/.test(r.reason || '')).length;
-    if (broken * 2 > graded.results.length) {
+    const unusable = saved.mostlyBroken(graded.results);
+    const broken = graded.results.filter(saved.failedClean).length;
+    if (unusable) {
       console.log(`Note: ${broken} of ${graded.results.length} tests fail with no fault at all. Check the app is up and the suite passes on its own (npx playwright test) before reading these grades.`);
     }
     console.log(`Report: ${path.relative(process.cwd(), files.html)}  (${meta.seconds} s total)`);
-    if (opts.failOn?.length) {
+    if (known) {
+      const result = saved.check(known, { meta, results: graded.results }, opts.failOn);
+      for (const line of saved.checkLines(result, opts.grades)) console.log(line);
+      if (result.weaker.length || result.failing.length) process.exitCode = 1;
+    } else if (opts.failOn?.length) {
       const hit = graded.results.filter(r => opts.failOn.includes(r.grade));
       if (hit.length) { console.log(`--fail-on: ${hit.length} tests graded ${[...new Set(hit.map(r => r.grade))].join(', ')}.`); process.exitCode = 1; }
+    }
+    // Not a pass: with the app down no test can get a listed grade, and CI would go green on a run that checked nothing.
+    if (unusable && opts.failOn?.length && !process.exitCode) {
+      console.log('--fail-on: too few tests could be judged to say this run passed.');
+      process.exitCode = 2;
     }
   } finally {
     fs.rmSync(wrapper, { force: true });

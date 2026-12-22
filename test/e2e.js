@@ -134,12 +134,16 @@ function runExample(name, extra) {
   const out = odd ? ODD_OUT : path.join(dir, '.mustfail');
   fs.rmSync(path.join(out, 'report.json'), { force: true });
   const t0 = Date.now();
+  // The cart examples take under a minute, the tasks ones about five. A run far past that is stuck: stop it while the
+  // job still has time for the others.
+  const minutes = name.startsWith('cart') ? 5 : 15;
   const res = spawnSync(process.execPath, [BIN, 'run', '--yes', ...(odd ? ['--out', out] : []), ...(extra.length ? ['--', ...extra] : [])], {
-    cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60 * 1000,
+    cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: minutes * 60 * 1000,
   });
   const secs = Math.round((Date.now() - t0) / 1000);
   const reportFile = path.join(out, 'report.json');
   if (res.status !== 0 || !fs.existsSync(reportFile)) {
+    if (res.error && res.error.code === 'ETIMEDOUT') return { name, secs, error: `stopped after ${minutes} minutes: stuck\n${(res.stdout || '').slice(-1500)}${(res.stderr || '').slice(-1500)}` };
     return { name, secs, error: `mustfail exited ${res.status}${res.error ? ' (' + res.error.message + ')' : ''}\n${(res.stdout || '').slice(-1500)}${(res.stderr || '').slice(-1500)}` };
   }
   const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
@@ -189,14 +193,16 @@ function main() {
   if (todo.includes('cart-fixed')) syncFixed();
   fs.mkdirSync(EXPECTED, { recursive: true });
   let failed = 0;
+  const broke = new Set();
   for (const name of todo) {
     // cart-autofix is built from cart's report, so it runs after cart (in this run or an earlier one).
+    if (name === 'cart-autofix' && broke.has('cart')) { console.log('skip cart-autofix: it needs the report cart did not write'); continue; }
     if (name === 'cart-autofix') {
       try { console.log(`     cart-autofix: mustfail fix applied ${syncAutofix()} suggestion(s)`); }
       catch (e) { failed++; console.log(`FAIL cart-autofix: ${e.message}`); continue; }
     }
     const r = runExample(name, extra);
-    if (r.error) { failed++; console.log(`FAIL ${name}: ${r.error}`); continue; }
+    if (r.error) { failed++; broke.add(name); console.log(`FAIL ${name}: ${r.error}`); continue; }
     // tasks-pkg must grade exactly as tasks does.
     const file = path.join(EXPECTED, `${name === 'tasks-pkg' ? 'tasks' : name}.json`);
     if (name === 'tasks-pkg' && update) { console.log(`     tasks-pkg: not updated (it is checked against ${path.relative(ROOT, file)}; update tasks instead)`); }
@@ -222,7 +228,7 @@ function main() {
     else console.log(`ok   ${name}: ${Object.keys(want).length} tests match (${r.secs}s)`);
   }
   // Run after cart, so its report holds this run's suggestions.
-  if (todo.includes('cart-fixed') && todo.includes('cart')) {
+  if (todo.includes('cart-fixed') && todo.includes('cart') && !broke.has('cart')) {
     const missing = unappliedSuggestions();
     if (missing.length) { failed++; console.log(`FAIL cart-fixed: ${missing.length} suggested line(s) for cart are not in examples/cart-fixed/tests/cart.spec.ts\n${missing.join('\n')}`); }
     else console.log('ok   cart-fixed: every line suggested for cart is applied there');
