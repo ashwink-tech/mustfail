@@ -52,7 +52,9 @@ test('a folder with no Playwright config, or no @playwright/test, says so', () =
   // A folder that holds the project would get a .gitignore for all of it.
   const pkg = path.join(dir, 'node_modules', '@playwright', 'test');
   fs.mkdirSync(pkg, { recursive: true }); fs.writeFileSync(path.join(pkg, 'package.json'), '{ "version": "1.60.0" }');
-  for (const out of ['.', '..', dir]) {
+  // By another name too: the temporary folder of a Mac is reached through a link.
+  const link = `${dir}-link`; fs.symlinkSync(dir, link, 'junction');
+  for (const out of ['.', '..', dir, link]) {
     r = cli(['run', '--yes', '--out', out], dir);
     assert.equal(r.status, 2); assert.match(r.stderr, /holds your Playwright config/);
   }

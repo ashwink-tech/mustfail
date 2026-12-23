@@ -521,6 +521,11 @@ async function runUpload(opts) {
 
 const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 
+/** A path with its links resolved, for one that may not exist yet: on macOS /var is a link to /private/var. */
+function realPath(p) {
+  try { return fs.realpathSync.native(p); } catch { return path.dirname(p) === p ? p : path.join(realPath(path.dirname(p)), path.basename(p)); }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.cmd || opts.cmd === 'help') { console.log(HELP); return; }
@@ -542,7 +547,7 @@ async function main() {
   IS_MODULE = !!isModule;
   const out = path.resolve(opts.out);
   // The output folder gets a .gitignore for everything in it, and files of ours are deleted from it.
-  const inside = path.relative(out, path.dirname(configPath));
+  const inside = path.relative(realPath(out), realPath(path.dirname(configPath)));
   if (!inside.startsWith('..') && !path.isAbsolute(inside)) fail(`--out ${opts.out} holds your Playwright config. Give mustfail a folder of its own.`);
   try {
     if (!fs.existsSync(out)) fs.mkdirSync(out, { recursive: true });
