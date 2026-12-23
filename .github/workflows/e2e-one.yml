@@ -10,6 +10,9 @@ on:
       examples: { description: 'Examples (space-separated; empty for all)', default: '', type: string }
       times: { description: 'How many times to run it', default: '1', type: string }
 
+permissions:
+  contents: read
+
 jobs:
   e2e:
     runs-on: ${{ inputs.os }}
@@ -30,7 +33,9 @@ jobs:
         run: npx playwright install --with-deps ${{ inputs.browser }}
       - name: Run
         shell: bash
+        # Through variables: an input put straight into the script would run as part of it.
+        env: { TIMES: '${{ inputs.times }}', EXAMPLES: '${{ inputs.examples }}' }
         run: |
           status=0
-          for i in $(seq 1 ${{ inputs.times }}); do echo "== run $i"; node test/e2e.js ${{ inputs.examples }} || status=1; done
+          for i in $(seq 1 "$TIMES"); do echo "== run $i"; node test/e2e.js $EXAMPLES || status=1; done
           exit $status

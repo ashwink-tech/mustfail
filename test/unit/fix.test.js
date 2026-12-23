@@ -22,8 +22,8 @@ const SPEC = [
 
 test('testBodyEnd: braces in strings, template literals and comments do not count', () => {
   const lines = SPEC.split('\n');
-  assert.equal(testBodyEnd(lines, 2), 5);
-  assert.equal(testBodyEnd(lines, 7), 8);
+  assert.deepEqual(testBodyEnd(lines, 2), { idx: 5, shared: false });
+  assert.deepEqual(testBodyEnd(lines, 7), { idx: 8, shared: false });
 });
 
 test('fixAll: inserts at the end of the right test and rewrites lines in place', () => {
@@ -96,4 +96,32 @@ test('fixAll: a multi-line waitForResponse predicate loses ok() and the response
   assert.equal(out[3], '    );');
   assert.equal(out[5], '    const saved = await pending;');
   assert.equal(out[6], '    expect(saved.ok()).toBe(true);');
+});
+
+const CHECK = 'await expect(page).toHaveURL("/x");';
+const addTo = (src, line = 1) => {
+  const dir = suite({ 'a.spec.ts': src });
+  const r = fixAll([{ title: 't', file: 'a.spec.ts', suggestions: [{ kind: 'add-check', why: 'w', edits: [{ op: 'insert-end-of-test', file: 'a.spec.ts', line, text: CHECK }] }] }], dir);
+  return { ...r, out: fs.readFileSync(path.join(dir, 'a.spec.ts'), 'utf8') };
+};
+
+test('fixAll: a file with Windows line endings keeps them, on the added line too', () => {
+  const { out } = addTo("test('a', async ({ page }) => {\r\n  await page.goto('/');\r\n});\r\n");
+  assert.equal(out, `test('a', async ({ page }) => {\r\n  await page.goto('/');\r\n  ${CHECK}\r\n});\r\n`);
+  // A file that mixes endings: every line that was there stays byte for byte as it was.
+  assert.equal(addTo("test('a', async ({ page }) => {\r\n  await page.goto('/');\n});\r\n").out, `test('a', async ({ page }) => {\r\n  await page.goto('/');\n  ${CHECK}\n});\r\n`);
+});
+
+test('fixAll: a test that ends on a line with other code is left to the user, never given a check outside its body', () => {
+  for (const src of ["test('a', async ({ page }) => { await page.goto('/'); });\n", "test('a', async ({ page }) => {\n  await page.goto('/'); });\n"]) {
+    const { out, applied, skipped } = addTo(src);
+    assert.equal(out, src); assert.equal(applied.length, 0); assert.match(skipped[0].reason, /ends on a line with other code/);
+  }
+});
+
+test('fixAll: quotes, braces and slashes in regular expressions, and an arrow in the title, do not move the end', () => {
+  for (const line of ["await expect(page).toHaveTitle(/It's/);", 'await expect(page).toHaveTitle(/a}/);', 'await expect(page).toHaveURL(/[/}]x/);', 'const half = 10 / 2; const s = "}" ; // }', 'const t = `${[1].map(x => { return `${x}}`; })}`;']) {
+    const src = `test('a => { b', async ({ page }) => {\n  ${line}\n});\ntest('c', async () => {\n  x('it');\n});\n`;
+    assert.equal(addTo(src).out, src.replace(`${line}\n`, `${line}\n  ${CHECK}\n`), line);
+  }
 });
