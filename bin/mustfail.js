@@ -38,7 +38,7 @@ Options:
                              origin's default branch, or with the ref you name
       --max-targeted <n>     Targeted faults per test after the blackout (default: 3)
       --experimental <names> Faults still being validated, comma-separated. halve-list: drop the second
-                             half of the rows of the page's main list; never lowers a grade
+                             half of the rows of the list the test reads; never lowers a grade
       --expect-timeout <ms>  Assertion timeout during fault runs (default: derived from baseline)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
       --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
@@ -601,7 +601,7 @@ async function main() {
     console.log(`Selected ${testRuns} tests${selected.some(Boolean) ? ` in ${selected.length} project(s): ${selected.map(p => `${p} (${pre.perProject[p]})`).join(', ')}` : ''}`);
     console.log(`Target: ${urls.join(', ') || 'no baseURL set'}`);
     const halve = opts.experimental.includes('halve-list');
-    console.log(`This will run each test up to ${2 + 1 + opts.maxTargeted + 4 + (halve ? 1 : 0)} times (2 baseline, 1 blackout, up to ${opts.maxTargeted} targeted faults, up to ${halve ? 3 : 2} probes of the page's main list, 1 failed write, 1 flip of true/false fields).`);
+    console.log(`This will run each test up to ${2 + 1 + opts.maxTargeted + 4 + (halve ? 1 : 0)} times (2 baseline, 1 blackout, up to ${opts.maxTargeted} targeted faults, up to 2 probes of the page's main list, ${halve ? '1 halved list, ' : ''}1 failed write, 1 flip of true/false fields).`);
     if (remote.length && !opts.allowRemote) {
       fail(`\nThe target is not local (${remote.join(', ')}).\n` +
         'Fault runs repeat every request your tests make, including creates, updates and deletes that the fault does not target.\n' +

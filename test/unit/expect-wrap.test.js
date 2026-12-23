@@ -12,6 +12,8 @@ function fakeExpect(actual) {
     toBeTruthy: () => { if (!actual) throw new Error('toBeTruthy'); },
     toBeChecked: async () => {},
     toHaveText: async () => {},
+    toHaveCount: async () => {},
+    toHaveLength: () => {},
   };
   m.not = { toContain: x => { if (String(actual).includes(x)) throw new Error('not.toContain'); } };
   return m;
@@ -64,4 +66,14 @@ test('a checkbox assertion records its row\'s text; run-together cells also get 
   assert.deepEqual(seen[0], { texts: ['Review PRlowDone', 'Review PR\nlow\nDone'], m: 'toBeChecked', k: undefined });
   await expect(locator([el({ value: 'typed' })])).toHaveText();
   assert.deepEqual(seen[1].texts, ['typed'], 'an input reports its value');
+});
+
+test('a count of rows that are there is recorded; toHaveCount(0) checks something is gone and is not', async () => {
+  const { seen, onPass } = record();
+  const expect = wrapExpect(fakeExpect, onPass);
+  await expect(locator([])).toHaveCount(3);
+  await expect(locator([])).toHaveCount(0);
+  expect([1, 2]).toHaveLength(2);
+  expect([]).toHaveLength(0);
+  assert.deepEqual(seen.filter(x => x.k === 'count').map(x => [x.m, x.texts[0]]), [['toHaveCount', '3'], ['toHaveLength', '2']]);
 });

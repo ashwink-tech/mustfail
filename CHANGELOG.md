@@ -26,28 +26,29 @@
   It used to be left running, and the next run could test that old app. This holds when Playwright itself gets stuck
   stopping, which it can when interrupted while its workers start.
 
-## Unreleased (experimental: halve-list)
+## Unreleased (fix: which list halve-list cuts)
 
-- **`--experimental halve-list`**: one more run per test, keeping the first half of the rows of the page's main
-  list (two rows or more). It never lowers a grade: many good tests check one row and rightly ignore how many
-  there are. When a test that reads the list stays green, the report notes that no assertion checks the number
-  of rows. A test graded below strong that fails on an empty list but not on a halved one gets a
-  `toHaveCount(n)` suggestion (not applied by `mustfail fix`: whether the count is fixed for the test's data is
-  your call). When a value assertion fails, a weak, unproven or "no data check" test becomes strong, and the
-  reason says it checks how many rows the page shows.
-- Off by default, behind `--experimental`, until its grades have been compared on more suites.
+- **`--experimental halve-list` picks the list the test is about.** It used to cut the page's main list, the
+  largest list in any response the test read. In an admin app that is often the home page's widget (every test
+  lands there after signing in) or the app's own config (content types, field layouts). On Strapi's
+  content-manager tests, 12 of 13 notes pointed at such a list. Now it skips lists inside one row (a rich-text field's
+  blocks) and lists that look like the app's own setup (URL segments or keys like `init`, `configuration`, `settings`,
+  `layouts`, `locales`, `*-meta`), unless the test's body fetches one and its assertions read it. It prefers, in order: a list whose rows the assertions read, one fetched in
+  the test body, one fewer tests fetch, one the test fetched more often, then the longer one. Empty-list and the
+  other faults still use the main list, so no other grade changes.
+- **No note when the match was a coincidence.** If every row an assertion matches is in the dropped half and the
+  test stays green, it read that text somewhere else on the page (a heading, a menu), so the list is not what it
+  checks and the note is left out. A check on the whole table, or a locator matching every row, matches kept rows
+  too and still counts as reading the list.
+- **No note for a test that counts rows** (`toHaveCount(n)` or `toHaveLength(n)`, n above 0). Its list may have been one row
+  already (a filtered result), so halving changed nothing it counts. `not.toHaveCount(0)`
+  and `toHaveCount(0)` count no rows, so the note stays for them.
+- Results on Strapi's content-manager tests (16 tests): notes 13 to 2, and one test raised from unproven to strong
+  (its `toHaveCount(3)` failed with half the rows gone). The examples keep the same notes and every grade.
+- The `toHaveCount` suggestion names the list halve-list cut, and a test that has only `not.toHaveCount(0)` gets it too.
+- A grade raised by a text check no longer says the test checks how many rows there are.
 
-## Unreleased (fix: whole-response lists and values)
-
-- **Faults reach a list or value that is the whole response.** When an API answers with a bare list
-  (`GET /items` returning `[...]`) or a single value (`GET /count` returning `42`), emptying the list, changing
-  its rows' text, flipping their true/false fields and changing the value never applied: those runs were
-  dropped. Tests that check such data came out "no data check" or "unproven" instead of strong. On a small app
-  with a bare list and a bare number, 15 of 19 targeted runs never applied before; now all apply.
-- Reasons name such a list or value by its call ("GET /api/tasks returned an empty list", "the value
-  GET /api/count returns changed") instead of `(root)`.
-
-## 0.1.0-alpha.49 (shared fixtures packages)
+## 0.1.0-alpha.49 (shared fixtures packages, whole-response faults, experimental halve-list)
 
 - **Tests whose `test` comes from a fixtures package in `node_modules` are graded.** mustfail used to hand the
   real `@playwright/test` to anything under `node_modules`, so a published package's `base.extend(...)` never
@@ -59,6 +60,27 @@
 - `MUSTFAIL_HOOK_PACKAGES=0` goes back to hooking the project's own files only, in case a package misbehaves.
 - The ES-module loader hook is registered for every project on Node 20.6+, not only `"type": "module"` ones, so
   an ES-module fixtures package used from a CommonJS project is reached too.
+
+### Whole-response lists and values
+
+- **Faults reach a list or value that is the whole response.** When an API answers with a bare list
+  (`GET /items` returning `[...]`) or a single value (`GET /count` returning `42`), emptying the list, changing
+  its rows' text, flipping their true/false fields and changing the value never applied: those runs were
+  dropped. Tests that check such data came out "no data check" or "unproven" instead of strong. On a small app
+  with a bare list and a bare number, 15 of 19 targeted runs never applied before; now all apply.
+- Reasons name such a list or value by its call ("GET /api/tasks returned an empty list", "the value
+  GET /api/count returns changed") instead of `(root)`.
+
+### Experimental: halve-list
+
+- **`--experimental halve-list`**: one more run per test, keeping the first half of the rows of the page's main
+  list (two rows or more). It never lowers a grade: many good tests check one row and rightly ignore how many
+  there are. When a test that reads the list stays green, the report notes that no assertion checks the number
+  of rows. A test graded below strong that fails on an empty list but not on a halved one gets a
+  `toHaveCount(n)` suggestion (not applied by `mustfail fix`: whether the count is fixed for the test's data is
+  your call). When a value assertion fails, a weak, unproven or "no data check" test becomes strong, and the
+  reason says it checks how many rows the page shows.
+- Off by default, behind `--experimental`, until its grades have been compared on more suites.
 
 ## 0.1.0-alpha.48 (upload: who changed each test)
 
