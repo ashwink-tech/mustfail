@@ -51,6 +51,9 @@ jobs:
         run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node test/e2e-stop.js
       - run: node test/e2e.js
+      # --changed, save and --fail-on weaker, in a git repository of their own.
+      - run: node test/e2e-pr.js
+      - run: node test/e2e-pr.js --esm
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
