@@ -1,0 +1,9 @@
+{
+  "name": "mustfail-example-rates",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "^1.65.0"
+  }
+}

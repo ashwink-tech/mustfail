@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** `mustfail run` makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
+**Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets.
 
@@ -42,7 +42,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 | Grade | Rule |
 | --- | --- |
-| **Decorative** | Passed a run where every API call returned 500, or ran no assertion |
+| **Decorative** | Passed a run where every API call returned 500, or ran no assertion. If the app is meant to work in an outage, see [`@survives-outage`](#extras-with-a-mustfail-cloud-plan) |
 | **Weak** | Failed that run, but passed when mustfail changed its own data or failed its own write (a create, update, delete or save returned 500 and nothing it checks noticed) |
 | **No data check** | Fails when the page can't load, but none of its assertions ties to a server value, and it stayed green when mustfail changed or emptied its data. Fine for browser-only behaviour like form rules or date pickers; a gap if you meant the test to verify data |
 | **Strong** | An assertion failed when mustfail changed a value the test displays, emptied its list, flipped the true/false fields in its rows, or failed its write. Marked "via a helper" when the only failing assertion sits in a setup helper (`createX`, `waitForX`) rather than the test or a check helper (`expectX`, `verifyX`) |
@@ -128,6 +128,27 @@ Exit codes:
 - **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
+
+### Extras with a mustfail cloud plan
+
+Grading, reasons and fixes are free and need no account. Two extras come with a [mustfail cloud](https://mustfail.com) plan or trial. Set `MUSTFAIL_UPLOAD_KEY` to an upload key from its settings, in your shell or on the CI step that runs `mustfail run` (or pass `--key`):
+
+```yaml
+- run: npx mustfail run --yes
+  env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
+```
+
+**Tests that should survive an outage.** An app that falls back to cached or built-in data keeps working when every API call fails, so a good test of it stays green and gets "decorative". Tag the test, or its `describe`:
+
+```ts
+test('shows the last known rates', { tag: '@survives-outage' }, async ({ page }) => { ... });
+```
+
+mustfail then leaves out the run where every API call fails, and still changes the data the test reads. If an assertion fails on the changed data, the test is strong. A tagged test that stays green when its own write fails isn't marked down for it, but one that misses wrong data still is, and one with no assertion is still decorative.
+
+**Coloured output.** On a terminal, strong tests are green; decorative, weak and weakened tests and failed `--fail-on` checks are red. Files and pipes get plain text, and so does a terminal where `NO_COLOR` is set.
+
+Without a plan the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
 
 ### Experimental faults
 
@@ -221,6 +242,7 @@ When tests improve, or a lower grade is intended, run `npx mustfail save` again 
 ```
 npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/
+node test/e2e-paid.js      # the @survives-outage tag with and without a plan, on examples/rates
 node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions
