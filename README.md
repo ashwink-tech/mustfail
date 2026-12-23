@@ -95,7 +95,7 @@ That config is yours with a few settings changed for the run:
 - `globalTimeout` multiplied by the number of times each test runs
 - `updateSnapshots: 'none'` during fault runs, so a page showing wrong data can't write or replace a snapshot
 
-`baseline.json` and `plan.json` in the output folder hold samples of what your API returned: names, emails, whatever the app shows. mustfail adds a `.gitignore` to the folder to keep them out of git. Treat both files like test data from that environment. `report.html` and `report.json` hold field names, endpoints and error lines, and no response values.
+`baseline.json` and `plan.json` in the output folder hold samples of what your API returned: names, emails, whatever the app shows. mustfail adds a `.gitignore` to the folder to keep them out of git. Treat both files like test data from that environment. `report.html` and `report.json` hold no samples, but they do quote single values the page showed, in fix suggestions (`The page showed '42.00'`) and in error lines. Keep that in mind before you publish a report from an environment with real people's data.
 
 ## Options
 

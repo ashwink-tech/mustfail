@@ -32,6 +32,8 @@
 - Retries set by a project or by `test.describe.configure` no longer repeat fault runs, and a project's own
   `expect.timeout` no longer slows them down (92 s to 34 s on `examples/cart` with a 10 s limit).
 - `mustfail upload` gives up after 60 seconds without an answer, and says why an upload failed.
+- The README said reports hold no response values. They quote single values in fix suggestions and error lines, and it
+  now says so.
 - `-c` after `--` is refused: it replaced the config mustfail generates.
 - `--max-targeted` takes whole numbers only, and the two timeouts 1 or more.
 
