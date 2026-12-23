@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
-const { grade, enclosingName, CHECK_HELPER } = require('../../lib/grade');
+const { grade } = require('../../lib/grade');
+const { enclosingName, CHECK_HELPER } = require('../../lib/call-site');
 const { faultRow } = require('./helpers');
 
 const LIST = 'GET http://app.test/api/tasks';
