@@ -15,6 +15,7 @@ const { confirmPlan, mergeConfirm } = require('../lib/confirm');
 const { compare, compareLines } = require('../lib/compare');
 const { branchPoint, changedSince, filesByProject, plainGitPaths } = require('../lib/changed');
 const saved = require('../lib/saved');
+const { writeSummary } = require('../lib/summary');
 
 const LIB = path.join(__dirname, '..', 'lib');
 const HELP = `mustfail: find Playwright tests that stay green when the app is broken.
@@ -48,6 +49,7 @@ Options:
                              counts only for tests not saved at that grade, such as new ones
       --grades <file>        The saved grades file (default: ${saved.FILE})
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
+      --no-summary           In GitHub Actions, do not add the grades to the run's summary page
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
   -v, --version              Show mustfail's version
@@ -73,7 +75,7 @@ function parseArgs(argv) {
     if (!Number.isFinite(n) || n < 0) fail(`${name} needs a number, got: ${argv[i]}`);
     return n;
   };
-  const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, changed: false, baseRef: null, grades: saved.FILE, experimental: [], extra: [] };
+  const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, summary: true, changed: false, baseRef: null, grades: saved.FILE, experimental: [], extra: [] };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { opts.extra = argv.slice(i + 1); break; }
@@ -89,6 +91,7 @@ function parseArgs(argv) {
     else if (a === '--action-timeout') opts.actionTimeout = number(++i, a);
     else if (a === '--allow-remote') opts.allowRemote = true;
     else if (a === '--no-confirm') opts.confirm = false;
+    else if (a === '--no-summary') opts.summary = false;
     else if (a === '--fail-on') {
       opts.failOn = value(++i, a).split(',').map(g => g.trim().toLowerCase()).filter(Boolean);
       const bad = opts.failOn.filter(g => g !== 'weaker' && !GRADES.includes(g));
@@ -491,6 +494,12 @@ async function runUpload(opts) {
   } catch (e) { fail(e.message); }
 }
 
+// The GitHub Actions summary page. A problem writing it is a line in the log and never the run's exit code.
+function summarize(opts, report, about) {
+  const problem = opts.summary ? writeSummary(report, { failOn: opts.failOn || [], file: opts.grades, ...about }) : null;
+  if (problem) console.log(problem);
+}
+
 const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 
 async function main() {
@@ -575,6 +584,7 @@ async function main() {
         const meta = { when: stamp(), playwright: playwrightVersion, seconds: Math.round((Date.now() - started) / 1000), root: '.', ...scope };
         fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
         writeHtml(files.html, graded, meta);
+        summarize(opts, { meta, ...graded });
         console.log(`No spec file changed since ${against}, nor anything one imports. Nothing to grade.`);
         if (base.atHead) console.log(`This checkout is at that commit, so there was no branch to compare. After a merge, name the commit before it: --changed HEAD~1`);
         return;
@@ -705,12 +715,13 @@ async function main() {
       console.log(`Note: ${broken} of ${graded.results.length} tests fail with no fault at all. Check the app is up and the suite passes on its own (npx playwright test) before reading these grades.`);
     }
     console.log(`Report: ${path.relative(process.cwd(), files.html)}  (${meta.seconds} s total)`);
+    let result = null, hit = [];
     if (known) {
-      const result = saved.check(known, { meta, results: graded.results }, opts.failOn);
+      result = saved.check(known, { meta, results: graded.results }, opts.failOn);
       for (const line of saved.checkLines(result, opts.grades)) console.log(line);
       if (result.weaker.length || result.failing.length) process.exitCode = 1;
     } else if (opts.failOn?.length) {
-      const hit = graded.results.filter(r => opts.failOn.includes(r.grade));
+      hit = graded.results.filter(r => opts.failOn.includes(r.grade));
       if (hit.length) { console.log(`--fail-on: ${hit.length} tests graded ${[...new Set(hit.map(r => r.grade))].join(', ')}.`); process.exitCode = 1; }
     }
     // Not a pass: with the app down no test can get a listed grade, and CI would go green on a run that checked nothing.
@@ -718,6 +729,7 @@ async function main() {
       console.log('--fail-on: too few tests could be judged to say this run passed.');
       process.exitCode = 2;
     }
+    summarize(opts, { meta, ...graded }, { check: result, hit, unusable });
   } finally {
     fs.rmSync(wrapper, { force: true });
   }
