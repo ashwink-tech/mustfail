@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.52 (GitHub Actions summary)
+
+- **The grades show on the GitHub Actions summary page**, so a reviewer need not open the log: the tests that got
+  weaker or have a grade that fails the run, how many tests have each grade, and each test with its reason and a link
+  to its code. One run only, with no history. It comes with a mustfail cloud plan or trial: set `MUSTFAIL_UPLOAD_KEY`
+  on the `mustfail run` step. `--no-summary` turns it off, and a problem writing it never changes the exit code.
+
 ## 0.1.0-alpha.50 (pull requests, saved grades, clean stops)
 
 ### Grade a pull request, and fail only on weaker tests

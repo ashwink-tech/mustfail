@@ -114,6 +114,7 @@ npx mustfail run [options] [-- <extra playwright test args>]
                              or if one got weaker than its saved grade: weaker
       --grades <file>        The saved grades file (default: mustfail-grades.json)
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
+      --no-summary           In GitHub Actions, do not add the grades to the run's summary page
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
   -v, --version              Show mustfail's version
@@ -174,6 +175,19 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on y
 - It grades whole files, not single tests, since a changed hook or constant can affect any test in its file.
 - When no spec file changed, it grades nothing and exits 0. A change to the app alone selects no tests: mustfail grades tests, so keep the scheduled full run.
 - A change to the Playwright config or a setup project can affect every test. mustfail says so and doesn't grade the rest.
+
+### Grades on the run's summary page
+
+In GitHub Actions, `mustfail run` adds its grades to the run's summary page: the tests that got weaker or have a grade that fails the run, how many tests have each grade, and each test with its reason and a link to its code. It covers that run only.
+
+This comes with a mustfail cloud plan or trial, so the run step needs your upload key:
+
+```yaml
+- run: npx mustfail run --yes --changed --fail-on weaker
+  env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
+```
+
+Without a key the run works as before and adds no summary. GitHub gives no secrets to pull requests from forks, so those get none either. `--no-summary` turns it off.
 
 ### Adopt it without fixing the backlog first
 

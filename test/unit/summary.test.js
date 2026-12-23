@@ -17,7 +17,7 @@ test('a weakened test leads the summary, with its saved grade and its new one', 
   const r = report([res('drop', 'weak'), res('ok', 'strong')]);
   const md = summaryMarkdown(r, { check: check(savedAs({ drop: 'strong', ok: 'strong' }), r), file: 'g.json', failOn: ['weaker'], env: {} });
   assert.match(md, /^## mustfail: ❌ 1 test got weaker\n/);
-  assert.match(md, /drop<br><code>a\.spec\.ts:3<\/code><\/td><td>strong<\/td><td><b>weak<\/b>/);
+  assert.match(md, /drop <sub>app<\/sub><br><code>a\.spec\.ts:3<\/code><\/td><td>strong<\/td><td><b>weak<\/b><\/td><td>Because <code>GET \/x<\/code>/);
   assert.ok(md.indexOf('Weaker than in g.json') < md.indexOf('Grades (2 tests)'));
 });
 
