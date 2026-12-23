@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (pull requests: --changed, and saved grades)
+## 0.1.0-alpha.50 (pull requests, saved grades, clean stops)
+
+### Grade a pull request, and fail only on weaker tests
 
 - **`mustfail run --changed [ref]`** grades only the spec files a branch changed, or whose imports it changed (by
   Playwright's own import tracking), compared with where the branch left its base. In CI the base is the pull
@@ -8,45 +10,44 @@
   GitHub Actions.
 - **`mustfail save`** writes the last run's grades to `mustfail-grades.json`, a file to commit, and
   **`--fail-on weaker`** fails a run only when a test drops below its grade there. A grade listed beside `weaker`
-  counts only for tests not saved at that grade, such as new ones. Saved tests that are gone (deleted, moved or renamed)
-  are listed.
+  counts only for tests not saved at that grade, such as new ones. Saved tests that are gone (deleted, moved or
+  renamed) are listed.
 - `save` keeps a test's grade when the last run could not judge it (it failed or wavered with no fault, or was
   skipped), and saves nothing when most tests failed that way. Grades saved with `--experimental` are compared only
   with runs that use it.
+- `mustfail upload` says when a run was `--changed`, so a dashboard does not read the other tests as deleted.
+
+### Behaviour changes
+
 - **`--fail-on` exits 2 when most tests failed with no fault at all**, such as when the app never started. It used to
   exit 0, since none of those tests gets a grade it lists.
-- `mustfail upload` says when a run was `--changed`, so a dashboard does not read the other tests as deleted.
 - `--only-changed` can no longer be passed through to Playwright: use `--changed`.
 
-## Unreleased (stuck runs)
+### Stopping, and stuck runs
 
+- **Stopping mustfail with SIGTERM (a CI timeout) or by closing the terminal stops the web server Playwright
+  started.** It used to be left running, and the next run could test that old app. This holds when Playwright itself
+  gets stuck stopping, which it can when interrupted while its workers start.
 - When no test run has finished for 3 minutes, mustfail names the tests still running. A stuck browser used to look
   like a slow suite.
-- Stopping mustfail with SIGTERM (a CI timeout) or by closing the terminal stops the web server Playwright started.
-  It used to be left running, and the next run could test that old app. This holds when Playwright itself gets stuck
-  stopping, which it can when interrupted while its workers start.
 
-## Unreleased (fix: which list halve-list cuts)
+### Experimental: halve-list
 
-- **`--experimental halve-list` picks the list the test is about.** It used to cut the page's main list, the
-  largest list in any response the test read. In an admin app that is often the home page's widget (every test
-  lands there after signing in) or the app's own config (content types, field layouts). On Strapi's
-  content-manager tests, 12 of 13 notes pointed at such a list. Now it skips lists inside one row (a rich-text field's
-  blocks) and lists that look like the app's own setup (URL segments or keys like `init`, `configuration`, `settings`,
-  `layouts`, `locales`, `*-meta`), unless the test's body fetches one and its assertions read it. It prefers, in order: a list whose rows the assertions read, one fetched in
-  the test body, one fewer tests fetch, one the test fetched more often, then the longer one. Empty-list and the
-  other faults still use the main list, so no other grade changes.
-- **No note when the match was a coincidence.** If every row an assertion matches is in the dropped half and the
-  test stays green, it read that text somewhere else on the page (a heading, a menu), so the list is not what it
-  checks and the note is left out. A check on the whole table, or a locator matching every row, matches kept rows
-  too and still counts as reading the list.
-- **No note for a test that counts rows** (`toHaveCount(n)` or `toHaveLength(n)`, n above 0). Its list may have been one row
-  already (a filtered result), so halving changed nothing it counts. `not.toHaveCount(0)`
-  and `toHaveCount(0)` count no rows, so the note stays for them.
-- Results on Strapi's content-manager tests (16 tests): notes 13 to 2, and one test raised from unproven to strong
-  (its `toHaveCount(3)` failed with half the rows gone). The examples keep the same notes and every grade.
-- The `toHaveCount` suggestion names the list halve-list cut, and a test that has only `not.toHaveCount(0)` gets it too.
+- **It cuts the list the test is about.** It used to cut the largest list in any response the test read. In an admin
+  app that is often the home page's widget (every test lands there after signing in) or the app's own setup. It now
+  prefers, in order: a list whose rows the assertions read, one fetched in the test body, one fewer tests fetch, one
+  the test fetched more often, then the longer one. The other faults still use the main list.
+- It skips lists inside one row (a rich-text field's blocks), and lists that look like the app's own setup (URL
+  segments or keys like `init`, `configuration`, `settings`, `layouts`, `locales`, `*-meta`) unless the test's body
+  fetches one and its assertions read it.
+- No note when every row an assertion matches was dropped and the test stayed green: it read that text somewhere else
+  on the page.
+- No note for a test that counts rows (`toHaveCount(n)` or `toHaveLength(n)`, n above 0). `toHaveCount(0)` and
+  `not.toHaveCount(0)` count no rows, so the note stays for them.
+- The `toHaveCount` suggestion names the list halve-list cut, and a test that has only `not.toHaveCount(0)` gets it
+  too.
 - A grade raised by a text check no longer says the test checks how many rows there are.
+- On Strapi's content-manager tests (16 tests), notes went from 13 to 2, and one test rose from unproven to strong.
 
 ## 0.1.0-alpha.49 (shared fixtures packages, whole-response faults, experimental halve-list)
 
