@@ -26,6 +26,10 @@ The rest is for everyone.
 - A persisted GraphQL query named `SettingsPage`, `AddressList` or `CancelledOrders` was taken for a write (set, add,
   cancel) and its data was never changed. Only a whole first word counts now.
 
+- **A setup project (a sign-in) slower than the tests' own checks no longer stops the run.** It got the short assertion
+  timeout meant for fault runs, failed, and nothing was graded. It now keeps your config's time limits, and when a setup
+  test does fail before the fault runs, mustfail names it.
+
 ### Safety
 
 - **mustfail stops before the fault runs when your tests save to an address that is not local**, unless you pass
