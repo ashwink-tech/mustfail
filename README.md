@@ -36,7 +36,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
 
-> **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets.
+> **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets. mustfail stops when your `baseURL` is not local, or when the baseline shows your tests saving to an address that is not, unless you pass `--allow-remote`. It knows a save by its shape (see [Limits today](#limits-today)), so a remote `POST` that answers 200 on a plain path gets past that check.
 
 ## What the grades mean
 
@@ -89,13 +89,13 @@ mustfail hooks in at load time. In your own files, imports of `@playwright/test`
 
 That config is yours with a few settings changed for the run:
 
-- retries off, and mustfail's reporter in place of yours
+- retries off, also where a project or a spec sets its own, and mustfail's reporter in place of yours
 - `maxFailures` off, since fault runs fail on purpose
 - projects that others depend on (login, seeding) run once rather than once per repeat
 - `globalTimeout` multiplied by the number of times each test runs
 - `updateSnapshots: 'none'` during fault runs, so a page showing wrong data can't write or replace a snapshot
 
-`baseline.json` and `plan.json` in the output folder hold samples of what your API returned: names, emails, whatever the app shows. mustfail adds a `.gitignore` to the folder to keep them out of git. Treat both files like test data from that environment. `report.html` and `report.json` hold field names, endpoints and error lines, and no response values.
+`baseline.json` and `plan.json` in the output folder hold samples of what your API returned: names, emails, whatever the app shows. mustfail adds a `.gitignore` to the folder to keep them out of git. Treat both files like test data from that environment. `report.html` and `report.json` hold no samples, but they do quote single values the page showed, in fix suggestions (`The page showed '42.00'`) and in error lines. Keep that in mind before you publish a report from an environment with real people's data.
 
 ## Options
 
@@ -109,7 +109,7 @@ npx mustfail run [options] [-- <extra playwright test args>]
       --experimental <names> Faults still being validated, comma-separated (see below)
       --expect-timeout <ms>  Assertion timeout during fault runs (default: 3x the slowest baseline assertion, min 1500)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
-      --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
+      --allow-remote         Allow a baseURL, or saves, that are not local (fault runs repeat real writes)
       --fail-on <grades>     Exit with code 1 if any test gets one of these grades, e.g. decorative,weak,
                              or if one got weaker than its saved grade: weaker
       --grades <file>        The saved grades file (default: mustfail-grades.json)
@@ -126,7 +126,7 @@ Exit codes:
 
 - **0:** the run finished, whatever the grades, unless `--fail-on` matched
 - **1:** `--fail-on` matched, or mustfail crashed
-- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
+- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a remote target without `--allow-remote`, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
 
@@ -151,7 +151,7 @@ mustfail then leaves out the run where every API call fails, and still changes t
 
 **Grades on the GitHub Actions summary page.** In GitHub Actions, `mustfail run` adds its grades to the run's summary page: the tests that got weaker or have a grade that fails the run, how many tests have each grade, and each test with its reason and a link to its code. It covers that run only. `--no-summary` turns it off.
 
-Without a plan nothing is added to the summary page, and the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
+Without a plan nothing is added to the summary page, and the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub: `--fail-on weaker` doesn't compare a test there that was saved with its tag in use, and lists it instead. A plain `--fail-on decorative` has no saved grade to go by and does fail on one, so use `--fail-on weaker` if you take pull requests from forks. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
 
 ### Experimental faults
 
@@ -215,6 +215,7 @@ When tests improve, or a lower grade is intended, run `npx mustfail save` again 
 
 ## Limits today
 
+- **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
 - **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser context the test creates itself (`browser.newContext()`), or API-only tests. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
 - **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, Node 20.6+). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.

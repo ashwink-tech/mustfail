@@ -7,7 +7,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIR = path.join(ROOT, 'examples', 'rates');
@@ -22,11 +22,11 @@ const cloud = http.createServer((q, s) => {
   s.end(JSON.stringify(answers[q.headers.authorization]));
 });
 
-function run(name, env) {
+function run(name, env, args = []) {
   const clean = { ...process.env };
   for (const k of ['MUSTFAIL_SERVER', 'MUSTFAIL_UPLOAD_KEY', 'NO_COLOR']) delete clean[k];
   return new Promise(resolve => {
-    const p = spawn(process.execPath, [path.join(ROOT, 'bin', 'mustfail.js'), 'run', '--yes', '--out', path.join('.mustfail', name)], { cwd: DIR, env: { ...clean, ...env } });
+    const p = spawn(process.execPath, [path.join(ROOT, 'bin', 'mustfail.js'), 'run', '--yes', '--out', path.join('.mustfail', name), ...args], { cwd: DIR, env: { ...clean, ...env } });
     let out = '';
     p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
     p.on('close', status => {
@@ -57,28 +57,42 @@ async function main() {
   const MUSTFAIL_SERVER = `http://127.0.0.1:${cloud.address().port}`;
   const step = async (name, fn) => { const t0 = Date.now(); await fn(); console.log(`ok   ${name} (${Math.round((Date.now() - t0) / 1000)} s)`); };
 
+  const grades = path.join(DIR, '.mustfail', 'grades.json');
+  fs.rmSync(grades, { force: true });
+  const save = name => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'mustfail.js'), 'save', '--out', path.join('.mustfail', name), '--grades', grades], { cwd: DIR, encoding: 'utf8' });
+
   await Promise.all([step('with a plan, tagged tests skip the outage run and keep the others', async () => {
-    const r = await run('plan', { MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY: 'team' });
+    const r = await run('plan', {}, ['--server', MUSTFAIL_SERVER, '--key', 'team']); // the options; the other runs use the variables
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(r.grades, TAGGED, r.out);
     assert.match(r.out, /4 tests tagged @survives-outage: not run with every API call failing/);
     assert.ok(!r.out.includes('\u001b[3'), 'no colour in a pipe');
-    assert.deepEqual(asked, ['GET /api/v1/plan Bearer team'], 'asked once, and never by the run without a key');
     const alert = r.results.find(x => x.title === 'an alert is queued');
     assert.ok(alert.notes.some(n => /Stayed green when POST \/api\/alerts returned 500, which its tag allows/.test(n)), JSON.stringify(alert));
-  }), step('without a key the tag is not used, and nothing is sent', async () => {
-    const r = await run('no-key', { MUSTFAIL_SERVER });
-    assert.equal(r.status, 0, r.out);
-    assert.deepEqual(r.grades, UNTAGGED, r.out);
-    assert.match(r.out, /graded as if untagged\.\n.*MUSTFAIL_UPLOAD_KEY/);
-  })]);
-  await Promise.all([step('after a trial the tag is not used, and the reason is shown', async () => {
+  }), step('after a trial the tag is not used, and the reason is shown', async () => {
     const r = await run('ended', { MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY: 'ended' });
     assert.deepEqual(r.grades, UNTAGGED, r.out);
     assert.match(r.out, /The free trial ended on 2026-12-01/);
+  })]);
+  const ONCE_EACH = ['GET /api/v1/plan Bearer ended', 'GET /api/v1/plan Bearer team'];
+  assert.deepEqual([...asked].sort(), ONCE_EACH, 'each run asks once');
+  assert.equal(save('plan').status, 0);
+  const saved = fs.readFileSync(grades, 'utf8');
+
+  // The same tests without a key, as in a pull request from a fork.
+  await Promise.all([step('without a key nothing is sent, and tests saved with their tag do not fail --fail-on weaker', async () => {
+    const r = await run('no-key', { MUSTFAIL_SERVER }, ['--fail-on', 'weaker', '--grades', grades]);
+    assert.deepEqual(r.grades, UNTAGGED, r.out);
+    assert.match(r.out, /graded as if untagged\.\n.*MUSTFAIL_UPLOAD_KEY/);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /No other test got weaker .*\nNot compared: 3 tests saved with the @survives-outage tag/);
+    assert.deepEqual([...asked].sort(), ONCE_EACH);
+    const s = save('no-key');
+    assert.match(s.stdout, /Kept the grade saved before, since the last run could not use the @survives-outage tag/);
+    assert.equal(fs.readFileSync(grades, 'utf8'), saved, 'saving from that run changes nothing');
   }), step('with the server down the tag still works', async () => {
     // Port 1: nothing listens there.
-    const r = await run('down', { MUSTFAIL_SERVER: 'http://127.0.0.1:1', MUSTFAIL_UPLOAD_KEY: 'team' });
+    const r = await run('down', { MUSTFAIL_SERVER: 'http://127.0.0.1:1', MUSTFAIL_UPLOAD_KEY: 'team' }, ['--fail-on', 'weaker', '--grades', grades]);
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(r.grades, TAGGED, r.out);
     assert.match(r.out, /Could not check the mustfail cloud plan \(.+\), so its features stay on/);

@@ -27,7 +27,7 @@ test('weaker tests are red, stronger ones green, and the text is the same as wit
 });
 
 test('a failed --fail-on check is red; a passing one is plain', () => {
-  const c = { weaker: [item], failing: [{ ...item, from: undefined }], stronger: [], unranked: [], added: 0, gone: [] };
+  const c = { weaker: [item], failing: [{ ...item, from: undefined }], stronger: [], unranked: [], tagLost: [], added: 0, gone: [] };
   const lines = checkLines(c, 'g.json', painter(true));
   assert.equal(lines.filter(l => l.startsWith(RED)).length, 4);
   assert.deepEqual(lines.map(strip), checkLines(c, 'g.json'));

@@ -58,6 +58,6 @@ test('the tag hides neither an empty test nor data the test mocks itself', () =>
 
 test('without a plan the tag is ignored, and the note says so', () => {
   const r = run([faultRow(KEY, { op: 'blackout' }, green)], { survivesOutage: undefined, tagIgnored: true });
-  assert.equal(r.grade, 'decorative');
+  assert.equal(r.grade, 'decorative'); assert.equal(r.tag, 'ignored');
   assert.ok(r.notes.some(n => /tag was not used: that needs a mustfail cloud plan or trial/.test(n)));
 });

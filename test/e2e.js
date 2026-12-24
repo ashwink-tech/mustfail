@@ -57,7 +57,8 @@ function syncPkg() {
 
 // cart-odd is the cart app set up the awkward ways real projects are: folders and spec files with spaces
 // in their names, a globalSetup named without './', a failure limit and a whole-run time limit in the
-// config, a spec importing from 'playwright/test', and mustfail's output folder outside the project.
+// config, a spec importing from 'playwright/test', and mustfail's output folder outside the project. Its project sets
+// for itself what mustfail sets for the run (repeats, retries, assertion time limit), and a spec asks for retries.
 // Each of those broke mustfail once. Its grades must equal cart's.
 const ODD_DIR = path.join(ROOT, 'examples', 'cart odd');
 const ODD_OUT = path.join(os.tmpdir(), 'mustfail e2e', 'out dir');
@@ -66,13 +67,15 @@ function syncOdd() {
   fs.rmSync(ODD_DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(ODD_DIR, 'tests', 'sub dir'), { recursive: true });
   for (const f of ['package.json', 'server.js']) fs.copyFileSync(path.join(src, f), path.join(ODD_DIR, f));
-  fs.copyFileSync(path.join(src, 'tests', 'cart.spec.ts'), path.join(ODD_DIR, 'tests', 'cart.spec.ts'));
+  // On the import's line, so line numbers stay those of cart.
+  const spec = fs.readFileSync(path.join(src, 'tests', 'cart.spec.ts'), 'utf8');
+  fs.writeFileSync(path.join(ODD_DIR, 'tests', 'cart.spec.ts'), spec.replace("'@playwright/test';", "'@playwright/test'; test.describe.configure({ retries: 2 });"));
   fs.writeFileSync(path.join(ODD_DIR, 'tests', 'sub dir', 'merged spec.spec.ts'),
     fs.readFileSync(path.join(src, 'tests', 'merged.spec.ts'), 'utf8').replace("from '@playwright/test'", "from 'playwright/test'"));
   fs.symlinkSync(path.join(src, 'node_modules'), path.join(ODD_DIR, 'node_modules'), 'junction');
   fs.writeFileSync(path.join(ODD_DIR, 'global-setup.ts'), 'export default async function () {}\n');
   const config = fs.readFileSync(path.join(src, 'playwright.config.ts'), 'utf8')
-    .replace("retries: 1,", "retries: 1, maxFailures: 1, globalTimeout: 60_000, globalSetup: 'global-setup.ts', updateSnapshots: 'all',");
+    .replace("retries: 1,", "retries: 1, maxFailures: 1, globalTimeout: 60_000, globalSetup: 'global-setup.ts', updateSnapshots: 'all', projects: [{ name: 'odd', repeatEach: 1, retries: 2, expect: { timeout: 10_000 } }],");
   if (!config.includes('maxFailures')) throw new Error('cart config changed: update syncOdd in test/e2e.js');
   fs.writeFileSync(path.join(ODD_DIR, 'playwright.config.ts'), config);
   fs.rmSync(ODD_OUT, { recursive: true, force: true });
