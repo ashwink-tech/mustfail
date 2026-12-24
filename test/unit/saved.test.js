@@ -117,3 +117,42 @@ test('grades saved with an experimental fault compare only with runs that use it
   assert.equal(experimentalMismatch(readSaved(file), []), null);
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /experimental/);
 });
+
+// The @survives-outage tag: a run without an upload key (a pull request from a fork) grades these tests as if untagged.
+const withTag = (r, tag) => ({ ...r, tag });
+const savedTagged = () => update(null, { results: [withTag(res('rate', 'strong'), 'used'), res('plain', 'strong')] }).grades;
+
+test('check: a test saved with its tag in use is not compared in a run that could not use it', () => {
+  const c = check(savedTagged(), { results: [withTag(res('rate', 'decorative'), 'ignored'), res('plain', 'strong')] }, ['weaker', 'decorative']);
+  assert.deepEqual([c.weaker, c.failing], [[], []]);
+  assert.deepEqual(c.tagLost.map(x => [x.title, x.from, x.to]), [['rate', 'strong', 'decorative']]);
+  const lines = checkLines(c, 'g.json').join('\n');
+  assert.match(lines, /^No other test got weaker than in g\.json\.\nNot compared: 1 test saved with the @survives-outage tag/);
+});
+
+test('check: a tag gets nothing else past the saved grades', () => {
+  const report = r => ({ results: [r] });
+  // Added to a test saved without it: in a run that cannot use it, and in one that can.
+  assert.equal(check(savedTagged(), report(withTag(res('plain', 'decorative'), 'ignored')), ['weaker']).weaker.length, 1);
+  assert.equal(check(savedTagged(), report(withTag(res('plain', 'weak'), 'used')), ['weaker']).weaker.length, 1);
+  // Taken off, or in use and really weaker.
+  assert.equal(check(savedTagged(), report(res('rate', 'decorative')), ['weaker']).weaker.length, 1);
+  assert.equal(check(savedTagged(), report(withTag(res('rate', 'weak'), 'used')), ['weaker']).weaker.length, 1);
+});
+
+test('update: saving from a run that could not use the tag keeps the grade made with it', t => {
+  const u = update(savedTagged(), { results: [withTag(res('rate', 'decorative'), 'ignored'), res('plain', 'weak')] });
+  assert.equal(u.grades.get(key('rate')), 'strong'); assert.equal(u.grades.get(key('plain')), 'weak');
+  assert.deepEqual(u.keptTag.map(x => x.title), ['rate']); assert.deepEqual(u.lowered.map(x => x.title), ['plain']);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-saved-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'g.json');
+  writeSaved(file, u.grades);
+  assert.deepEqual([...readSaved(file).tagged], [key('rate')]);
+  // Once the tag is off, or the test is gone, so is the entry; a file with none has no `tagged`.
+  for (const results of [[res('rate', 'weak'), res('plain', 'weak')], [res('plain', 'weak')]]) {
+    writeSaved(file, update(readSaved(file), { results }).grades);
+    assert.ok(!fs.readFileSync(file, 'utf8').includes('"tagged"'));
+    writeSaved(file, u.grades);
+  }
+});

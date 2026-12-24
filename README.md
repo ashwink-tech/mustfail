@@ -148,7 +148,7 @@ mustfail then leaves out the run where every API call fails, and still changes t
 
 **Coloured output.** On a terminal, strong tests are green; decorative, weak and weakened tests and failed `--fail-on` checks are red. Files and pipes get plain text, and so does a terminal where `NO_COLOR` is set.
 
-Without a plan the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
+Without a plan the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub: `--fail-on weaker` doesn't compare a test there that was saved with its tag in use, and lists it instead. A plain `--fail-on decorative` has no saved grade to go by and does fail on one, so use `--fail-on weaker` if you take pull requests from forks. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
 
 ### Experimental faults
 

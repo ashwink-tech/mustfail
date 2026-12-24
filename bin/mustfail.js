@@ -473,6 +473,10 @@ function runSave(opts) {
     console.log('Saved at a lower grade than before, or no longer measurable:');
     for (const t of u.lowered) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from} -> ${t.grade}`);
   }
+  if (u.keptTag.length) {
+    console.log(`Kept the grade saved before, since the last run could not use the ${OUTAGE_TAG} tag these were saved with:`);
+    for (const t of u.keptTag) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from}`);
+  }
   if (u.kept.length) {
     console.log('Kept the grade saved before, since the last run could not judge these (they failed or wavered with no fault, or were skipped):');
     for (const t of u.kept) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from}`);
