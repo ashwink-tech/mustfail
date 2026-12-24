@@ -59,6 +59,7 @@ function syncPkg() {
 // in their names, a globalSetup named without './', a failure limit and a whole-run time limit in the
 // config, a spec importing from 'playwright/test', and mustfail's output folder outside the project. Its project sets
 // for itself what mustfail sets for the run (repeats, retries, assertion time limit), and a spec asks for retries.
+// It depends on a setup project slower than any assertion in the tests, as a sign-in can be.
 // Each of those broke mustfail once. Its grades must equal cart's.
 const ODD_DIR = path.join(ROOT, 'examples', 'cart odd');
 const ODD_OUT = path.join(os.tmpdir(), 'mustfail e2e', 'out dir');
@@ -74,8 +75,14 @@ function syncOdd() {
     fs.readFileSync(path.join(src, 'tests', 'merged.spec.ts'), 'utf8').replace("from '@playwright/test'", "from 'playwright/test'"));
   fs.symlinkSync(path.join(src, 'node_modules'), path.join(ODD_DIR, 'node_modules'), 'junction');
   fs.writeFileSync(path.join(ODD_DIR, 'global-setup.ts'), 'export default async function () {}\n');
+  fs.writeFileSync(path.join(ODD_DIR, 'tests', 'slow.setup.ts'), `import { test, expect } from '@playwright/test';
+test('slow setup', async ({ page }) => {
+  await page.setContent('<p></p><script>setTimeout(() => { document.querySelector("p").textContent = "ready"; }, 3000)</script>');
+  await expect(page.locator('p')).toHaveText('ready');
+});
+`);
   const config = fs.readFileSync(path.join(src, 'playwright.config.ts'), 'utf8')
-    .replace("retries: 1,", "retries: 1, maxFailures: 1, globalTimeout: 60_000, globalSetup: 'global-setup.ts', updateSnapshots: 'all', projects: [{ name: 'odd', repeatEach: 1, retries: 2, expect: { timeout: 10_000 } }],");
+    .replace("retries: 1,", "retries: 1, maxFailures: 1, globalTimeout: 60_000, globalSetup: 'global-setup.ts', updateSnapshots: 'all', projects: [{ name: 'slow', testMatch: /slow\\.setup\\.ts/ }, { name: 'odd', dependencies: ['slow'], repeatEach: 1, retries: 2, expect: { timeout: 10_000 } }],");
   if (!config.includes('maxFailures')) throw new Error('cart config changed: update syncOdd in test/e2e.js');
   fs.writeFileSync(path.join(ODD_DIR, 'playwright.config.ts'), config);
   fs.rmSync(ODD_OUT, { recursive: true, force: true });
