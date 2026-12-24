@@ -62,7 +62,7 @@ async function main() {
   const save = name => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'mustfail.js'), 'save', '--out', path.join('.mustfail', name), '--grades', grades], { cwd: DIR, encoding: 'utf8' });
 
   await Promise.all([step('with a plan, tagged tests skip the outage run and keep the others', async () => {
-    const r = await run('plan', { MUSTFAIL_SERVER, MUSTFAIL_UPLOAD_KEY: 'team' });
+    const r = await run('plan', {}, ['--server', MUSTFAIL_SERVER, '--key', 'team']); // the options; the other runs use the variables
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(r.grades, TAGGED, r.out);
     assert.match(r.out, /4 tests tagged @survives-outage: not run with every API call failing/);

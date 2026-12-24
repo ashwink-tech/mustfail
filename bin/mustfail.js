@@ -18,6 +18,7 @@ const saved = require('../lib/saved');
 const { paidFeatures } = require('../lib/paid');
 const { wantsColour, painter } = require('../lib/colour');
 const { OUTAGE_TAG } = require('../lib/shared');
+const { isLocalUrl, remoteWrites } = require('../lib/target');
 
 const LIB = path.join(__dirname, '..', 'lib');
 const HELP = `mustfail: find Playwright tests that stay green when the app is broken.
@@ -44,7 +45,7 @@ Options:
                              half of the rows of the list the test reads; never lowers a grade
       --expect-timeout <ms>  Assertion timeout during fault runs (default: derived from baseline)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
-      --allow-remote         Allow a baseURL that is not localhost (fault runs repeat real writes)
+      --allow-remote         Allow a baseURL, or saves, that are not local (fault runs repeat real writes)
       --fail-on <grades>     Exit with code 1 if any test gets one of these grades
                              (comma-separated, e.g. decorative,weak) — for CI. "weaker" fails only tests
                              graded lower than in the saved grades file; a grade listed beside it then
@@ -72,32 +73,39 @@ function parseArgs(argv) {
   if (argv[0] === '-v' || argv[0] === '--version') argv = ['version', ...argv.slice(1)];
   const value = (i, name) => {
     const v = argv[i];
-    if (v === undefined || v.startsWith('-')) fail(`${name} needs a value.\n\n${HELP}`);
+    // An empty value is most often an unset variable in CI: `--fail-on "$GRADES"` must not turn the check off.
+    if (!v || !v.trim() || v.startsWith('-')) fail(`${name} needs a value.\n\n${HELP}`);
     return v;
   };
-  const number = (i, name) => {
+  const number = (i, name, min) => {
     const n = Number(value(i, name));
-    if (!Number.isFinite(n) || n < 0) fail(`${name} needs a number, got: ${argv[i]}`);
+    if (!Number.isInteger(n) || n < min) fail(`${name} needs a number, got: ${argv[i]} (a whole number, ${min} or more)`);
     return n;
+  };
+  const list = (i, name) => {
+    const items = value(i, name).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    if (!items.length) fail(`${name} needs a value, got: ${argv[i]}`);
+    return items;
   };
   const opts = { cmd: argv[0], config: null, out: '.mustfail', maxTargeted: 3, expectTimeout: null, actionTimeout: null, allowRemote: false, yes: false, confirm: true, changed: false, baseRef: null, grades: saved.FILE, experimental: [], extra: [] };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
+    refuseForeign(argv[0], a);
     if (a === '--') { opts.extra = argv.slice(i + 1); break; }
     else if (a === '-c' || a === '--config') opts.config = value(++i, a);
     else if (a === '-o' || a === '--out') opts.out = value(++i, a);
-    else if (a === '--max-targeted') opts.maxTargeted = number(++i, a);
+    else if (a === '--max-targeted') opts.maxTargeted = number(++i, a, 0);
     else if (a === '--experimental') {
-      opts.experimental = value(++i, a).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      opts.experimental = list(++i, a);
       const bad = opts.experimental.filter(x => !EXPERIMENTAL.includes(x));
       if (bad.length) fail(`--experimental: unknown ${bad.join(', ')}. Known: ${EXPERIMENTAL.join(', ')}.`);
     }
-    else if (a === '--expect-timeout') opts.expectTimeout = number(++i, a);
-    else if (a === '--action-timeout') opts.actionTimeout = number(++i, a);
+    else if (a === '--expect-timeout') opts.expectTimeout = number(++i, a, 1);
+    else if (a === '--action-timeout') opts.actionTimeout = number(++i, a, 1);
     else if (a === '--allow-remote') opts.allowRemote = true;
     else if (a === '--no-confirm') opts.confirm = false;
     else if (a === '--fail-on') {
-      opts.failOn = value(++i, a).split(',').map(g => g.trim().toLowerCase()).filter(Boolean);
+      opts.failOn = list(++i, a);
       const bad = opts.failOn.filter(g => g !== 'weaker' && !GRADES.includes(g));
       if (bad.length) fail(`--fail-on: unknown grade ${bad.join(', ')}. Grades: ${GRADES.join(', ')}; or weaker, against saved grades.`);
     }
@@ -119,7 +127,10 @@ function parseArgs(argv) {
     else fail(`Unknown option: ${a}\n\n${HELP}`);
   }
   // Playwright flags that would undo what mustfail sets in its config or cut fault runs short.
-  const clash = { '--retries': 'mustfail runs with retries off', '--repeat-each': 'mustfail sets the repeat count itself',
+  const sharded = 'Playwright would give the baseline and the fault runs different tests, since each repeat of a test counts as one of its own. Give each job its own files or --project instead';
+  const ownConfig = 'it would replace the config mustfail generates. Put it before the --';
+  const clash = { '--shard': sharded, '-c': ownConfig, '--config': ownConfig,
+    '--retries': 'mustfail runs with retries off', '--repeat-each': 'mustfail sets the repeat count itself',
     '--reporter': 'mustfail needs its own reporter', '--max-failures': 'fault runs are meant to fail; it would stop the run early',
     '-x': 'fault runs are meant to fail; it would stop the run early', '--ui': 'mustfail runs headless from the command line',
     '--debug': 'mustfail runs headless from the command line', '--list': 'mustfail lists tests itself',
@@ -132,6 +143,21 @@ function parseArgs(argv) {
     if (clash[flag]) fail(`${flag} cannot be passed to Playwright through mustfail: ${clash[flag]}.`);
   }
   return opts;
+}
+// Options that mean something to only some commands. Taking one silently is a trap: `run --dry-run` ran everything,
+// writes included, and `run --project x` ran every project.
+const ONLY_FOR = {
+  '-c': ['run'], '--config': ['run'], '--max-targeted': ['run'], '--experimental': ['run'], '--expect-timeout': ['run'],
+  '--action-timeout': ['run'], '--allow-remote': ['run'], '--no-confirm': ['run'], '--fail-on': ['run'], '--changed': ['run'],
+  '--grades': ['run', 'save'], '--dry-run': ['fix'],
+  '--server': ['run', 'upload'], '--key': ['run', 'upload'], '--project': ['upload'], '--no-authors': ['upload'],
+};
+function refuseForeign(cmd, arg) {
+  const flag = arg.startsWith('--changed=') ? '--changed' : arg;
+  const owners = ONLY_FOR[flag];
+  if (!owners || !['run', 'fix', 'save', 'upload'].includes(cmd) || owners.includes(cmd)) return;
+  if (cmd === 'run' && flag === '--project') fail('To pick a Playwright project, put it after --: npx mustfail run -- --project=<name>');
+  fail(`${flag} is not an option of \`mustfail ${cmd}\`: it belongs to \`mustfail ${owners.join('\` and \`mustfail ')}\`.`);
 }
 class Stop extends Error {}
 function fail(msg) { throw new Stop(msg); }
@@ -273,6 +299,7 @@ if (process.env.MUSTFAIL_PREFLIGHT) {
   const pick = u => (u && u.baseURL) || null;
   FS.writeFileSync(process.env.MUSTFAIL_PREFLIGHT, JSON.stringify({
     baseURL: pick(user.use),
+    shard: !!user.shard,
     projects: (user.projects || []).map(p => ({ name: p.name || '', baseURL: pick(p.use), dependencies: p.dependencies || [], teardown: p.teardown || null })),
   }));
 }
@@ -284,9 +311,13 @@ const support = new Set((user.projects || []).flatMap(p => [...(p.dependencies |
 const ONLY = ${JSON.stringify(patterns)};
 const exactly = p => new RegExp(p, process.platform === 'win32' ? 'i' : '');
 const onlyFiles = name => (ONLY ? { testMatch: ONLY[name] ? ONLY[name].map(exactly) : /(?!)/ } : {});
+// A setting a project makes for itself wins over the config's, so what mustfail changes is set in both places:
+// with a project's own repeatEach: 1, most fault runs would never happen.
+const REPEAT = Number(process.env.MUSTFAIL_REPEAT || 1);
 const projects = user.projects && user.projects.map(p => ({
   ...p,
-  ...(support.has(p.name) ? { repeatEach: 1 } : onlyFiles(p.name || '')),
+  ...(support.has(p.name) ? { repeatEach: 1 } : { repeatEach: REPEAT, retries: 0, ...onlyFiles(p.name || '') }),
+  ...(p.expect && expectMs ? { expect: { ...p.expect, timeout: Math.min(p.expect.timeout || 5000, expectMs) } } : {}),
   ...(actionMs ? { use: { ...(p.use || {}), actionTimeout: actionMs } } : {}),
 }));
 ${IS_MODULE ? 'export default' : 'module.exports ='} {
@@ -296,11 +327,11 @@ ${IS_MODULE ? 'export default' : 'module.exports ='} {
   // Fault runs fail on purpose: a failure limit from the config (often set for CI) would stop them early.
   maxFailures: 0,
   // Every test runs several times, so a whole-run time limit scales with the repeat count.
-  ...(user.globalTimeout ? { globalTimeout: user.globalTimeout * Math.max(1, Number(process.env.MUSTFAIL_REPEAT || 1)) } : {}),
+  ...(user.globalTimeout ? { globalTimeout: user.globalTimeout * Math.max(1, REPEAT) } : {}),
   // A fault run must never write or rewrite a snapshot from a page showing wrong data.
   ...(process.env.MUSTFAIL_MODE === 'fault' ? { updateSnapshots: 'none' } : {}),
   reporter: [[${reporter}]],
-  repeatEach: Number(process.env.MUSTFAIL_REPEAT || 1),
+  repeatEach: REPEAT,
   expect: { ...(user.expect || {}), ...(expectMs ? { timeout: Math.min(userExpect, expectMs) } : {}) },
   ...(actionMs ? { use: { ...(user.use || {}), actionTimeout: actionMs, navigationTimeout: Math.max(actionMs, 30000) } } : {}),
   ...(projects ? { projects } : onlyFiles('')),
@@ -401,10 +432,6 @@ function changedSpecs({ configPath, out, base, extra }) {
   return { only: Object.keys(only).length ? only : null, shared: [...new Set(shared)] };
 }
 
-function isLocalUrl(u) {
-  try { return ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(new URL(u).hostname); } catch { return true; }
-}
-
 function askYesNo(question) {
   process.stdout.write(question);
   const buf = Buffer.alloc(64);
@@ -427,7 +454,8 @@ function askYesNo(question) {
 
 function readJson(p) {
   if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, 'utf8'));
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
+  catch (e) { fail(`Cannot read ${p} (${e.message}). Playwright may have been stopped while writing it: run mustfail again.`); }
 }
 
 // `mustfail fix`: apply the mechanical suggestions from the last report, list the rest.
@@ -504,6 +532,11 @@ async function runUpload(opts) {
 
 const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 
+/** A path with its links resolved, for one that may not exist yet: on macOS /var is a link to /private/var. */
+function realPath(p) {
+  try { return fs.realpathSync.native(p); } catch { return path.dirname(p) === p ? p : path.join(realPath(path.dirname(p)), path.basename(p)); }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.cmd || opts.cmd === 'help') { console.log(HELP); return; }
@@ -524,6 +557,9 @@ async function main() {
   const { playwrightVersion, isModule } = checkProject(configPath);
   IS_MODULE = !!isModule;
   const out = path.resolve(opts.out);
+  // The output folder gets a .gitignore for everything in it, and files of ours are deleted from it.
+  const inside = path.relative(realPath(out), realPath(path.dirname(configPath)));
+  if (!inside.startsWith('..') && !path.isAbsolute(inside)) fail(`--out ${opts.out} holds your Playwright config. Give mustfail a folder of its own.`);
   try {
     if (!fs.existsSync(out)) fs.mkdirSync(out, { recursive: true });
     fs.accessSync(out, fs.constants.W_OK);
@@ -538,6 +574,10 @@ async function main() {
     baseline: path.join(out, 'baseline.json'),
     plan: path.join(out, 'plan.json'),
     faults: path.join(out, 'faults.json'),
+    retryPlan: path.join(out, 'retry-plan.json'),
+    retry: path.join(out, 'retry.json'),
+    confirmPlan: path.join(out, 'confirm-plan.json'),
+    confirm: path.join(out, 'confirm.json'),
     report: path.join(out, 'report.json'),
     html: path.join(out, 'report.html'),
   };
@@ -597,6 +637,7 @@ async function main() {
       writeWrapper(configPath, out, only);
     }
     const pre = preflight({ configPath, wrapper, extra: opts.extra, out });
+    if (pre.shard) fail('Your config sets `shard`, which mustfail cannot run with: Playwright would give the baseline and the fault runs different tests.\nLeave it out for mustfail, and give each job its own files or --project instead.');
     const support = new Set(pre.projects.flatMap(p => [...p.dependencies, ...(p.teardown ? [p.teardown] : [])]));
     const selected = Object.keys(pre.perProject);
     const topLevel = selected.filter(p => !support.has(p));
@@ -627,6 +668,13 @@ async function main() {
       env: { MUSTFAIL_MODE: 'baseline', MUSTFAIL_REPEAT: '2', MUSTFAIL_RESULTS: files.baseline } });
     const baseline = readJson(files.baseline);
     if (!baseline || baseline.rows.length === 0) fail('The baseline run produced no results. Check that `npx playwright test` works in this project.');
+
+    // baseURL says where the page is, not where its API is: a local page can save to a shared one. The baseline shows it.
+    const outside = opts.allowRemote ? [] : remoteWrites(baseline.rows);
+    if (outside.length) {
+      fail(`\nYour tests save data to an address that is not local:\n${outside.slice(0, 5).map(w => `  ${w}`).join('\n')}${outside.length > 5 ? `\n  and ${outside.length - 5} more` : ''}\n` +
+        'Stopped before the fault runs, which would repeat those writes many times over. If you accept that, rerun with --allow-remote.');
+    }
 
     const ran = baseline.rows.filter(r => r.status !== 'skipped' && !(baseline.setupProjects || []).includes(r.project));
     if (ran.length && !ran.some(r => r.traffic)) {
@@ -667,10 +715,9 @@ async function main() {
     // then retry those runs once (lost.js).
     const retry = planned > 0 ? retryPlan(plan, faults.rows) : null;
     if (retry) {
-      const retryFiles = { plan: path.join(out, 'retry-plan.json'), faults: path.join(out, 'retry.json') };
+      const retryFiles = { plan: files.retryPlan, faults: files.retry };
       fs.writeFileSync(retryFiles.plan, JSON.stringify(retry.plan, null, 1));
       console.log(`   ${retry.lost} fault runs broke in setup before their fault touched anything. Re-running ${retry.clean.length} tests that failed just before them with no fault, then retrying those runs.`);
-      fs.rmSync(retryFiles.faults, { force: true });
       await runPlaywright({ configPath, wrapper, extra: opts.extra, phase: 'retry',
         env: { MUSTFAIL_MODE: 'fault', MUSTFAIL_PLAN: retryFiles.plan, MUSTFAIL_REPEAT: String(retry.plan.maxFaults),
           MUSTFAIL_RESULTS: retryFiles.faults, MUSTFAIL_EXPECT_MS: String(expectMs),
@@ -689,9 +736,8 @@ async function main() {
     // weaker result counts (confirm.js).
     const recheck = planned > 0 && opts.confirm ? confirmPlan(plan, faults.rows, graded) : null;
     if (recheck) {
-      const confirmFiles = { plan: path.join(out, 'confirm-plan.json'), faults: path.join(out, 'confirm.json') };
+      const confirmFiles = { plan: files.confirmPlan, faults: files.confirm };
       fs.writeFileSync(confirmFiles.plan, JSON.stringify(recheck.plan, null, 1));
-      fs.rmSync(confirmFiles.faults, { force: true });
       console.log(`   Repeating the ${recheck.count} ${recheck.count === 1 ? 'run a strong or write-gated grade rests' : 'runs that strong and write-gated grades rest'} on`);
       await runPlaywright({ configPath, wrapper, extra: opts.extra, phase: 'confirm',
         env: { ...faultEnv, MUSTFAIL_PLAN: confirmFiles.plan, MUSTFAIL_REPEAT: String(recheck.plan.maxFaults), MUSTFAIL_RESULTS: confirmFiles.faults } });

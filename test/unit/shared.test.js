@@ -95,3 +95,9 @@ test('shapeOf: a row far down a long list is still named, within its own budget'
   assert.ok(s.leaves.some(l => l.value === 'All credentials'), 'fields after the list are not crowded out');
   assert.ok(!s.leaves.some(l => l.path[1] === 250 && l.path[2] === 'type'), 'only naming fields in tail rows');
 });
+
+test('a persisted GraphQL query named like a verb is a read: only a whole first word makes a write', () => {
+  const write = operationName => graphqlInfo('http://x.test/graphql', JSON.stringify({ operationName, extensions: { persistedQuery: {} } })).write;
+  for (const n of ['SettingsPage', 'settings', 'AddressList', 'Markets', 'ImportantItems', 'CancelledOrders', 'getTasks']) assert.equal(write(n), false, n);
+  for (const n of ['CreateTask', 'addItem', 'DELETE_TASK', 'setTheme', 'resetPassword', 'publish']) assert.equal(write(n), true, n);
+});

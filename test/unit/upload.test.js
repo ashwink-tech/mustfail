@@ -63,3 +63,14 @@ test('trim: a --changed run says so, and any other run sends no scope', () => {
   assert.equal('scope' in trim({ meta: { filtered: true }, results: [] }).meta, false);
   assert.equal('base' in trim({ meta: { scope: 'changed', base: 'origin/main' }, results: [] }).meta, false);
 });
+
+test('upload: a server that never answers, cannot be reached or is not an address fails with a plain reason', async () => {
+  const send = o => upload({ report: { results: [] }, key: 'k', authors: false, env: {}, cwd: os.tmpdir(), ...o });
+  const server = require('http').createServer(() => {});
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${server.address().port}`;
+  await assert.rejects(send({ server: at, timeoutMs: 200 }), /Could not upload to http:\/\/127.*no answer in 0 s/);
+  server.closeAllConnections(); await new Promise(r => server.close(r));
+  await assert.rejects(send({ server: at }), /Could not upload .*ECONNREFUSED/);
+  await assert.rejects(send({ server: 'app.mustfail.com' }), /Not a server address: app\.mustfail\.com/);
+});

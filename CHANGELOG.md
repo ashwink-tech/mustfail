@@ -15,6 +15,43 @@ Both come with a mustfail cloud plan or trial. Grading, reasons and fixes stay f
   `--key`, once and only when a run has a tagged test or a terminal to colour. It sends the key and nothing else. With
   no key it makes no call. When the server cannot be reached the features stay on.
 
+The rest is for everyone.
+
+### Wrong or missing grades
+
+- **A project that sets its own `repeatEach` was graded on a fraction of its fault runs**, so strong tests came out
+  unproven. mustfail now sets the repeat count on each project.
+- **`--shard` is refused**, and so is `shard` in the config. A shard got different tests in the baseline and in the
+  fault runs: the second of two graded every test "not measurable" and still exited 0.
+- A persisted GraphQL query named `SettingsPage`, `AddressList` or `CancelledOrders` was taken for a write (set, add,
+  cancel) and its data was never changed. Only a whole first word counts now.
+
+### Safety
+
+- **mustfail stops before the fault runs when your tests save to an address that is not local**, unless you pass
+  `--allow-remote`. Before, only `baseURL` was checked, so a local page using a shared API had its writes repeated there.
+- `--fail-on` with an empty value (an unset CI variable) turned the check off. An empty value is now an error for every
+  option.
+- An option of another command is refused instead of ignored: `run --dry-run` ran everything, and `run --project x` ran
+  every project.
+- `--out` can no longer be the folder that holds your Playwright config, or one above it.
+
+### `mustfail fix`
+
+- A test written on one line got its check in front of it, outside the test. It is now left for you.
+- Files with Windows line endings keep them.
+- Quotes and braces in regular expressions no longer hide the end of a test.
+
+### Other fixes
+
+- Retries set by a project or by `test.describe.configure` no longer repeat fault runs, and a project's own
+  `expect.timeout` no longer slows them down (92 s to 34 s on `examples/cart` with a 10 s limit).
+- `mustfail upload` gives up after 60 seconds without an answer, and says why an upload failed.
+- The README said reports hold no response values. They quote single values in fix suggestions and error lines, and it
+  now says so.
+- `-c` after `--` is refused: it replaced the config mustfail generates.
+- `--max-targeted` takes whole numbers only, and the two timeouts 1 or more.
+
 ## 0.1.0-alpha.50 (pull requests, saved grades, clean stops)
 
 ### Grade a pull request, and fail only on weaker tests
