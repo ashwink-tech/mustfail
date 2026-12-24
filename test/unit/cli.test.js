@@ -33,6 +33,7 @@ test('bad arguments stop with exit code 2 and say why', () => {
     [['run', '--dry-run'], /--dry-run is not an option of `mustfail run`: it belongs to `mustfail fix`/],
     [['run', '--project', 'chromium'], /mustfail run -- --project=/],
     [['save', '--fail-on', 'weak'], /--fail-on is not an option of `mustfail save`/],
+    [['save', '--no-summary'], /--no-summary is not an option of `mustfail save`/],
     [['upload', '--grades', 'x'], /belongs to `mustfail run` and `mustfail save`/],
     [['run', '--changed='], /not a branch or commit/],
     [['run', '--fail-on', 'weaker', '--grades', 'no-such-file.json'], /there is no no-such-file\.json/],

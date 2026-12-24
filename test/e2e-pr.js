@@ -17,7 +17,9 @@ const src = path.join(ROOT, 'examples', 'cart');
 // The odd name checks path escaping.
 const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mustfail-pr-')), 'shop (new) [1]');
 // In CI this script may itself run for a pull request, whose variables name a branch this repository has not got.
-const env = { ...process.env };
+// Each run adds to a summary file of ours, not to the summary of the CI job this script runs in.
+// It comes with a plan; nothing listens on port 1, and a plan that cannot be checked counts as included.
+const env = { ...process.env, GITHUB_STEP_SUMMARY: path.join(path.dirname(dir), 'summary.md'), MUSTFAIL_SERVER: 'http://127.0.0.1:1', MUSTFAIL_UPLOAD_KEY: 'test' };
 for (const k of ['GITHUB_BASE_REF', 'CI_MERGE_REQUEST_DIFF_BASE_SHA', 'CI_MERGE_REQUEST_TARGET_BRANCH_NAME', 'BITBUCKET_PR_DESTINATION_BRANCH', 'CHANGE_TARGET']) delete env[k];
 
 const write = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
@@ -30,6 +32,7 @@ function mustfail(name, args, status) {
   assert.equal(r.status, status, `${name}: exit ${r.status}, expected ${status}\n${r.stdout}${r.stderr}`);
   return r.stdout;
 }
+const summary = () => { const t = fs.readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'); fs.rmSync(env.GITHUB_STEP_SUMMARY); return t; };
 const report = () => JSON.parse(fs.readFileSync(path.join(dir, '.mustfail', 'report.json'), 'utf8'));
 const graded = () => Object.fromEntries(report().results.map(r => [r.title, r.grade]));
 const savedGrades = () => JSON.parse(fs.readFileSync(path.join(dir, 'mustfail-grades.json'), 'utf8')).grades;
@@ -85,6 +88,7 @@ console.log('ok   a weakened helper fails its spec, and only that one runs');
 
 write(`tests/helpers/total.${ext}`, HELPER(true));
 write(`tests/new caf\u00e9.spec.${ext}`, fs.readFileSync(path.join(dir, `tests/page.spec.${ext}`), 'utf8').replace('page loads', 'new page loads'));
+assert.match(summary(), /❌ 1 test got weaker[\s\S]*total is right/);
 mustfail('new spec', ['run', '--yes', '--changed=main', '--fail-on', 'weaker'], 0);
 assert.deepEqual(graded(), { 'new page loads': 'decorative' }, 'a new spec file git does not track yet is graded');
 mustfail('save after a partial run', ['save'], 0);
@@ -100,6 +104,7 @@ const server = fs.readFileSync(path.join(dir, 'server.cjs'), 'utf8'), keep = sav
 write('server.cjs', "require('http').createServer((q, r) => { r.statusCode = 503; r.end('down'); }).listen(4123);\n");
 out = mustfail('app down', ['run', '--yes', '--fail-on', 'weaker'], 2);
 assert.match(out, /too few tests could be judged/);
+assert.match(summary(), /⚠️ too few tests could be judged/);
 mustfail('save with the app down', ['save'], 2);
 assert.deepEqual(savedGrades(), keep);
 write('server.cjs', server);
@@ -112,6 +117,7 @@ write(`tests/helpers/seed.${ext}`, 'export const rows = 1;\n');
 write(`tests/all.setup.${ext}`, `import { test } from '@playwright/test';\nimport { rows } from './helpers/seed${ESM ? '.mts' : ''}';\ntest('seed', async () => { void rows; });\n`);
 out = mustfail('changed setup', ['run', '--yes', '--changed=main'], 0);
 assert.match(out, /all\.setup\.m?ts changed too[\s\S]*Nothing to grade/);
+assert.match(summary(), /nothing to grade/);
 git('add', '-A'); git('commit', '-qm', 'setup');
 write(`tests/helpers/seed.${ext}`, 'export const rows = 2;\n');
 out = mustfail('changed setup helper', ['run', '--yes', '--changed=seed'], 0);
@@ -122,7 +128,11 @@ out = mustfail('renamed test', ['run', '--yes', '--changed=seed', '--fail-on', '
 assert.match(out, /1 spec file\n/);
 assert.doesNotMatch(out, /changed too/, 'an unchanged setup file is not named');
 assert.match(out, /no longer there[^\n]*1 test\.\n[^\n]*page loads: was decorative/);
+fs.rmSync(env.GITHUB_STEP_SUMMARY, { force: true });
+delete env.MUSTFAIL_UPLOAD_KEY;
 out = mustfail('nothing past the base', ['run', '--yes', '--changed=HEAD', '-c', 'playwright.config.ts', '--', '--grep', 'total'], 0);
 assert.match(out, /Nothing to grade[\s\S]*no branch to compare/);
+assert.match(out, /Grades not added to the GitHub summary page[^\n]*MUSTFAIL_UPLOAD_KEY/);
+assert.ok(!fs.existsSync(env.GITHUB_STEP_SUMMARY), 'no summary without a plan');
 console.log('ok   a changed setup project is named, not graded; a renamed test is listed');
 fs.rmSync(path.dirname(dir), { recursive: true, force: true });

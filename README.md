@@ -114,6 +114,7 @@ npx mustfail run [options] [-- <extra playwright test args>]
                              or if one got weaker than its saved grade: weaker
       --grades <file>        The saved grades file (default: mustfail-grades.json)
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
+      --no-summary           In GitHub Actions, do not add the grades to the run's summary page
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
   -v, --version              Show mustfail's version
@@ -131,7 +132,7 @@ Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes
 
 ### Extras with a mustfail cloud plan
 
-Grading, reasons and fixes are free and need no account. Two extras come with a [mustfail cloud](https://mustfail.com) plan or trial. Set `MUSTFAIL_UPLOAD_KEY` to an upload key from its settings, in your shell or on the CI step that runs `mustfail run` (or pass `--key`):
+Grading, reasons and fixes are free and need no account. Three extras come with a [mustfail cloud](https://mustfail.com) plan or trial. Set `MUSTFAIL_UPLOAD_KEY` to an upload key from its settings, in your shell or on the CI step that runs `mustfail run` (or pass `--key`):
 
 ```yaml
 - run: npx mustfail run --yes
@@ -148,7 +149,9 @@ mustfail then leaves out the run where every API call fails, and still changes t
 
 **Coloured output.** On a terminal, strong tests are green; decorative, weak and weakened tests and failed `--fail-on` checks are red. Files and pipes get plain text, and so does a terminal where `NO_COLOR` is set.
 
-Without a plan the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub: `--fail-on weaker` doesn't compare a test there that was saved with its tag in use, and lists it instead. A plain `--fail-on decorative` has no saved grade to go by and does fail on one, so use `--fail-on weaker` if you take pull requests from forks. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
+**Grades on the GitHub Actions summary page.** In GitHub Actions, `mustfail run` adds its grades to the run's summary page: the tests that got weaker or have a grade that fails the run, how many tests have each grade, and each test with its reason and a link to its code. It covers that run only. `--no-summary` turns it off.
+
+Without a plan nothing is added to the summary page, and the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub: `--fail-on weaker` doesn't compare a test there that was saved with its tag in use, and lists it instead. A plain `--fail-on decorative` has no saved grade to go by and does fail on one, so use `--fail-on weaker` if you take pull requests from forks. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
 
 ### Experimental faults
 
