@@ -27,3 +27,12 @@ test('nothing changed is said in one line', () => {
   const s = compare({ results: [r('a', 'weak')] }, { results: [r('a', 'weak')] });
   assert.deepEqual(compareLines(s), ['Since the last run in this folder, of 1 test graded both times: no grade changed.']);
 });
+
+test('a grade made with the @survives-outage tag and one made without it: neither stronger nor weaker', () => {
+  const at = (grade, tag) => ({ results: [{ ...r('a', grade), tag }] });
+  for (const [from, to] of [[at('strong', 'used'), at('decorative', 'ignored')], [at('decorative', 'ignored'), at('strong', 'used')]]) {
+    const s = compare(from, to);
+    assert.deepEqual([s.better.length, s.worse.length, s.other.length], [0, 0, 1]);
+  }
+  assert.equal(compare(at('strong', 'used'), at('weak', 'used')).worse.length, 1);
+});

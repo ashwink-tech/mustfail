@@ -15,6 +15,9 @@ const { confirmPlan, mergeConfirm } = require('../lib/confirm');
 const { compare, compareLines } = require('../lib/compare');
 const { branchPoint, changedSince, filesByProject, plainGitPaths } = require('../lib/changed');
 const saved = require('../lib/saved');
+const { paidFeatures } = require('../lib/paid');
+const { wantsColour, painter } = require('../lib/colour');
+const { OUTAGE_TAG } = require('../lib/shared');
 const { isLocalUrl, remoteWrites } = require('../lib/target');
 
 const LIB = path.join(__dirname, '..', 'lib');
@@ -52,6 +55,10 @@ Options:
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
   -v, --version              Show mustfail's version
+
+With a mustfail cloud plan or trial (run finds the upload key in MUSTFAIL_UPLOAD_KEY or --key):
+  tag a test ${OUTAGE_TAG} if it should pass in an outage: it is not run with every API call failing.
+  Output on a terminal is coloured; NO_COLOR turns that off.
 
 Run it against a local or disposable environment: fault runs repeat each test's
 requests, including writes the fault does not target.
@@ -143,7 +150,7 @@ const ONLY_FOR = {
   '-c': ['run'], '--config': ['run'], '--max-targeted': ['run'], '--experimental': ['run'], '--expect-timeout': ['run'],
   '--action-timeout': ['run'], '--allow-remote': ['run'], '--no-confirm': ['run'], '--fail-on': ['run'], '--changed': ['run'],
   '--grades': ['run', 'save'], '--dry-run': ['fix'],
-  '--server': ['upload'], '--key': ['upload'], '--project': ['upload'], '--no-authors': ['upload'],
+  '--server': ['run', 'upload'], '--key': ['run', 'upload'], '--project': ['upload'], '--no-authors': ['upload'],
 };
 function refuseForeign(cmd, arg) {
   const flag = arg.startsWith('--changed=') ? '--changed' : arg;
@@ -494,6 +501,10 @@ function runSave(opts) {
     console.log('Saved at a lower grade than before, or no longer measurable:');
     for (const t of u.lowered) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from} -> ${t.grade}`);
   }
+  if (u.keptTag.length) {
+    console.log(`Kept the grade saved before, since the last run could not use the ${OUTAGE_TAG} tag these were saved with:`);
+    for (const t of u.keptTag) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from}`);
+  }
   if (u.kept.length) {
     console.log('Kept the grade saved before, since the last run could not judge these (they failed or wavered with no fault, or were skipped):');
     for (const t of u.kept) console.log(`  ${t.file}:${t.line}  ${t.title}: ${t.from}`);
@@ -674,7 +685,15 @@ async function main() {
       console.log(`Note: this Playwright version (${playwrightVersion}) changed an internal mustfail uses to tell a test's body from its setup and teardown. ` +
         'Faults will also apply during setup and teardown, and setup writes count as the test\'s own. Please report this.');
     }
-    const plan = buildPlan(baseline, { maxTargeted: opts.maxTargeted, experimental: opts.experimental });
+    // Tests tagged as surviving an outage skip the run with every API call failing, if the plan includes the tag.
+    const tagged = new Set(ran.filter(r => r.survivesOutage).map(r => r.key)).size;
+    const tagOn = tagged ? await paidFeatures(opts) : null;
+    if (tagged) {
+      const count = `${tagged} test${tagged === 1 ? '' : 's'} tagged ${OUTAGE_TAG}`;
+      console.log(tagOn.ok ? `   ${count}: not run with every API call failing.` : `Note: ${count}, graded as if untagged.`);
+      if (tagOn.message) console.log(`   ${tagOn.message}`);
+    }
+    const plan = buildPlan(baseline, { maxTargeted: opts.maxTargeted, experimental: opts.experimental, outageTag: !!tagOn?.ok });
     const expectMs = opts.expectTimeout || Math.max(1500, Math.ceil(plan.slowestExpectMs * 3));
     fs.writeFileSync(files.plan, JSON.stringify(plan, null, 1));
     const planned = Object.keys(plan.tests).length;
@@ -742,8 +761,9 @@ async function main() {
       root: path.relative(process.cwd(), (faults && faults.rootDir) || process.cwd()) || '.', ...scope };
     fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
     writeHtml(files.html, graded, meta);
-    printConsole(graded);
-    for (const line of compareLines(since)) console.log(line);
+    const paint = painter(wantsColour() && (await paidFeatures(opts)).ok);
+    printConsole(graded, paint);
+    for (const line of compareLines(since, paint)) console.log(line);
     if (since) console.log('');
     const unusable = saved.mostlyBroken(graded.results);
     const broken = graded.results.filter(saved.failedClean).length;
@@ -753,15 +773,15 @@ async function main() {
     console.log(`Report: ${path.relative(process.cwd(), files.html)}  (${meta.seconds} s total)`);
     if (known) {
       const result = saved.check(known, { meta, results: graded.results }, opts.failOn);
-      for (const line of saved.checkLines(result, opts.grades)) console.log(line);
+      for (const line of saved.checkLines(result, opts.grades, paint)) console.log(line);
       if (result.weaker.length || result.failing.length) process.exitCode = 1;
     } else if (opts.failOn?.length) {
       const hit = graded.results.filter(r => opts.failOn.includes(r.grade));
-      if (hit.length) { console.log(`--fail-on: ${hit.length} tests graded ${[...new Set(hit.map(r => r.grade))].join(', ')}.`); process.exitCode = 1; }
+      if (hit.length) { console.log(paint.red(`--fail-on: ${hit.length} tests graded ${[...new Set(hit.map(r => r.grade))].join(', ')}.`)); process.exitCode = 1; }
     }
     // Not a pass: with the app down no test can get a listed grade, and CI would go green on a run that checked nothing.
     if (unusable && opts.failOn?.length && !process.exitCode) {
-      console.log('--fail-on: too few tests could be judged to say this run passed.');
+      console.log(paint.red('--fail-on: too few tests could be judged to say this run passed.'));
       process.exitCode = 2;
     }
   } finally {

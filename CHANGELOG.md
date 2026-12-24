@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.51 (tests that survive an outage, coloured output)
+
+Both come with a mustfail cloud plan or trial. Grading, reasons and fixes stay free.
+
+- **`@survives-outage`**: a test with this Playwright tag is not run with every API call failing, and keeps the faults
+  that change its data. An app that falls back to cached data used to get its good tests graded "decorative"; tagged,
+  they can earn "strong". Staying green when its own write fails is not held against a tagged test.
+  `mustfail save` records which grades were made with the tag. A run that cannot use it (a pull request from a fork has
+  no key) does not compare those tests under `--fail-on weaker`, lists them, and `save` keeps their grades.
+- **Coloured terminal output**: green for strong; red for decorative, weak and weakened tests and for failed `--fail-on`
+  checks. Off in files and pipes, and where `NO_COLOR` is set.
+- **The plan check**: `mustfail run` asks mustfail cloud whether the plan includes these, with `MUSTFAIL_UPLOAD_KEY` or
+  `--key`, once and only when a run has a tagged test or a terminal to colour. It sends the key and nothing else. With
+  no key it makes no call. When the server cannot be reached the features stay on.
+
+The rest is for everyone.
 
 ### Wrong or missing grades
 
