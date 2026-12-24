@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.51 (tests that survive an outage, coloured output)
+## 0.1.0-alpha.51 (tests that survive an outage, coloured output, grading and safety fixes)
 
 Both come with a mustfail cloud plan or trial. Grading, reasons and fixes stay free.
 
