@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **A test that stays green while the page breaks now says so.** When the page threw an error nothing caught in a run
+  the test passed, the reason or a note says it, and the report shows the error. Grades do not change. The error text
+  stays on your machine: it is not uploaded, nor put on the GitHub Actions summary.
+- `report.json` has a `version` (now 1), and names the mustfail version that wrote it.
+- Node 26 printed a deprecation warning (`DEP0205`) in every phase. From Node 26 on, mustfail uses the replacement.
+- Terminal codes in a test's title or an error are left out of the output, where they could garble it.
+- The README, and the reason of a test with no API calls, said mustfail cannot see `browser.newContext()`. It can. What it
+  cannot see is a browser the test launches itself.
+
 ## 0.1.0-alpha.51 (tests that survive an outage, coloured output, GitHub Actions summary, grading and safety fixes)
 
 The first three come with a mustfail cloud plan or trial. Grading, reasons and fixes stay free.

@@ -22,6 +22,9 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "tag": "latest"
+  },
   "engines": {
     "node": ">=20"
   },

@@ -1,0 +1,66 @@
+name: publish
+# Releases the version on main: npm, the git tag and the GitHub release. Started by hand (Actions > publish > Run
+# workflow), not by a merge: a version can have to wait for something else to be live first, as mustfail cloud was for
+# alpha.51. npm knows this workflow as a trusted publisher, so no token is stored. Setup: docs/releasing.md.
+# Safe to run again after a failure: each step skips what is already done.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Choose main under 'Use workflow from'. This is $GITHUB_REF."
+          exit 1
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: node test/release.js
+      - run: npm test
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write # proves to npm that this workflow is the trusted publisher
+      contents: write # the git tag and the GitHub release
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, registry-url: 'https://registry.npmjs.org' }
+      # Trusted publishing needs npm 11.5.1, and moving a tag with it 12.2.0.
+      - run: npm install --global npm@^12.2.0
+      - run: echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Publish to npm
+        run: |
+          if npm view "mustfail@$VERSION" version > /dev/null 2>&1; then
+            echo "mustfail@$VERSION is already on npm."
+          else
+            npm publish # under the tag in package.json's publishConfig
+          fi
+      - name: Tag and GitHub release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then echo "v$VERSION is already released."; exit 0; fi
+          node test/release.js --notes > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
+      - name: Move the alpha tag
+        run: |
+          # npm can take minutes to show a new version, and until then it has nothing to tag.
+          for i in $(seq 1 20); do
+            npm view "mustfail@$VERSION" version > /dev/null 2>&1 && break
+            sleep 20
+          done
+          npm dist-tag add "mustfail@$VERSION" alpha
