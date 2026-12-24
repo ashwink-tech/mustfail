@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`--experimental api-tests` grades tests that call an API with `request` and open no browser.** They came out not
+  measurable before, and still do without it. mustfail makes the values of a response wrong, empties its longest list,
+  fails the test's own write, and runs once with every call failing. Setup and cleanup stay real, and so do ids that a
+  later call or a cleanup may use. The README says how each kind of test is graded.
 - **A test that stays green while the page breaks now says so.** When the page threw an error nothing caught in a run
   the test passed, the reason or a note says it, and the report shows the error. Grades do not change. The error text
   stays on your machine: it is not uploaded, nor put on the GitHub Actions summary.

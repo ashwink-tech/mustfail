@@ -5,7 +5,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { buildPlan } = require('../lib/plan');
 // Faults behind --experimental until their grades have been checked on real suites.
-const EXPERIMENTAL = ['halve-list'];
+const EXPERIMENTAL = ['halve-list', 'api-tests'];
 const { grade } = require('../lib/grade');
 const { printConsole, writeHtml } = require('../lib/report');
 const { suggest } = require('../lib/suggest');
@@ -47,7 +47,8 @@ Options:
                              origin's default branch, or with the ref you name
       --max-targeted <n>     Targeted faults per test after the blackout (default: 3)
       --experimental <names> Faults still being validated, comma-separated. halve-list: drop the second
-                             half of the rows of the list the test reads; never lowers a grade
+                             half of the rows of the list the test reads; never lowers a grade. api-tests:
+                             grade tests that call the API with \`request\` and open no browser
       --expect-timeout <ms>  Assertion timeout during fault runs (default: derived from baseline)
       --action-timeout <ms>  Action timeout during fault runs (default: your config's)
       --allow-remote         Allow a baseURL, or saves, that are not local (fault runs repeat real writes)
@@ -678,6 +679,7 @@ async function main() {
     console.log(`Selected ${testRuns} tests${selected.some(Boolean) ? ` in ${selected.length} project(s): ${selected.map(p => `${p} (${pre.perProject[p]})`).join(', ')}` : ''}`);
     console.log(`Target: ${urls.join(', ') || 'no baseURL set'}`);
     const halve = opts.experimental.includes('halve-list');
+    const api = opts.experimental.includes('api-tests') ? { MUSTFAIL_API: '1' } : {};
     console.log(`This will run each test up to ${2 + 1 + opts.maxTargeted + 4 + (halve ? 1 : 0)} times (2 baseline, 1 blackout, up to ${opts.maxTargeted} targeted faults, up to 2 probes of the page's main list, ${halve ? '1 halved list, ' : ''}1 failed write, 1 flip of true/false fields).`);
     if (remote.length && !opts.allowRemote) {
       fail(`\nThe target is not local (${remote.join(', ')}).\n` +
@@ -690,7 +692,7 @@ async function main() {
     for (const f of Object.values(files)) fs.rmSync(f, { force: true });
     console.log('1/3 Baseline: running the suite twice with no faults');
     await runPlaywright({ configPath, wrapper, extra: opts.extra, phase: 'baseline',
-      env: { MUSTFAIL_MODE: 'baseline', MUSTFAIL_REPEAT: '2', MUSTFAIL_RESULTS: files.baseline } });
+      env: { ...api, MUSTFAIL_MODE: 'baseline', MUSTFAIL_REPEAT: '2', MUSTFAIL_RESULTS: files.baseline } });
     const baseline = readJson(files.baseline);
     if (!baseline || baseline.rows.length === 0) fail('The baseline run produced no results. Check that `npx playwright test` works in this project.');
 
@@ -728,7 +730,7 @@ async function main() {
     if (planned > 0) {
       console.log('3/3 Fault runs (failures here are expected: a failure means the test noticed)');
       await runPlaywright({ configPath, wrapper, extra: opts.extra, phase: 'faults',
-        env: { MUSTFAIL_MODE: 'fault', MUSTFAIL_PLAN: files.plan, MUSTFAIL_REPEAT: String(plan.maxFaults),
+        env: { ...api, MUSTFAIL_MODE: 'fault', MUSTFAIL_PLAN: files.plan, MUSTFAIL_REPEAT: String(plan.maxFaults),
           MUSTFAIL_RESULTS: files.faults, MUSTFAIL_EXPECT_MS: String(expectMs),
           ...(opts.actionTimeout ? { MUSTFAIL_ACTION_MS: String(opts.actionTimeout) } : {}) } });
     }
@@ -746,7 +748,7 @@ async function main() {
       fs.writeFileSync(retryFiles.plan, JSON.stringify(retry.plan, null, 1));
       console.log(`   ${retry.lost} fault runs broke in setup before their fault touched anything. Re-running ${retry.clean.length} tests that failed just before them with no fault, then retrying those runs.`);
       await runPlaywright({ configPath, wrapper, extra: opts.extra, phase: 'retry',
-        env: { MUSTFAIL_MODE: 'fault', MUSTFAIL_PLAN: retryFiles.plan, MUSTFAIL_REPEAT: String(retry.plan.maxFaults),
+        env: { ...api, MUSTFAIL_MODE: 'fault', MUSTFAIL_PLAN: retryFiles.plan, MUSTFAIL_REPEAT: String(retry.plan.maxFaults),
           MUSTFAIL_RESULTS: retryFiles.faults, MUSTFAIL_EXPECT_MS: String(expectMs),
           ...(opts.actionTimeout ? { MUSTFAIL_ACTION_MS: String(opts.actionTimeout) } : {}) } });
       const again = readJson(retryFiles.faults) || { rows: [] };
@@ -756,7 +758,7 @@ async function main() {
       faults.lost = merged.info && { ...merged.info, suspects: retry.clean.map(name) };
       fs.writeFileSync(files.faults, JSON.stringify(faults, null, 1));
     }
-    const faultEnv = { MUSTFAIL_MODE: 'fault', MUSTFAIL_EXPECT_MS: String(expectMs),
+    const faultEnv = { ...api, MUSTFAIL_MODE: 'fault', MUSTFAIL_EXPECT_MS: String(expectMs),
       ...(opts.actionTimeout ? { MUSTFAIL_ACTION_MS: String(opts.actionTimeout) } : {}) };
     let graded = grade(plan, faults || { rows: [] });
     // Each strong or write-gated grade rests on one run. Repeat that run once; where the two disagree the

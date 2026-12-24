@@ -1,0 +1,75 @@
+import { test as base, expect, request as api, type APIRequestContext } from '@playwright/test';
+
+// A client of the suite's own, made once per worker, as larger API suites have.
+const test = base.extend<{ made: number[] }, { client: APIRequestContext }>({
+  client: [async ({}, use) => {
+    const context = await api.newContext({ baseURL: 'http://localhost:4129', extraHTTPHeaders: { accept: 'application/json' } });
+    await use(context);
+    await context.dispose();
+  }, { scope: 'worker' }],
+  // Deletes what a test made, by the id the API gave it.
+  made: async ({ request }, use) => {
+    const ids: number[] = [];
+    await use(ids);
+    for (const id of ids) await request.delete(`/api/tasks/${id}`);
+  },
+});
+
+test('lists the tasks', async ({ request }) => {
+  const res = await request.get('/api/tasks');
+  await expect(res).toBeOK();
+  expect((await res.json()).tasks[0]).toMatchObject({ title: 'Buy milk', points: 3 });
+});
+test('the list answers 200', async ({ request }) => {
+  expect((await request.get('/api/tasks')).status()).toBe(200);
+});
+test('the list can be read', async ({ request }) => {
+  const res = await request.get('/api/tasks');
+  await res.json();
+});
+test('every task has a title', async ({ client }) => {
+  const res = await client.get('/api/tasks', { params: { page: 1 } });
+  for (const task of (await res.json()).tasks) expect(task.title).toBeTruthy();
+});
+test('there are tasks', async ({ client }) => {
+  const { tasks } = await (await client.get('/api/tasks')).json();
+  expect(tasks.length).toBeGreaterThan(0);
+});
+test('creates a task', async ({ request, made }) => {
+  const res = await request.post('/api/tasks', { data: { title: 'Call home', points: 2 } });
+  expect(res.status()).toBe(201);
+  const task = await res.json();
+  made.push(task.id);
+  expect(task.title).toBe('Call home');
+  const again = await (await request.get(`/api/tasks/${task.id}`)).json();
+  expect(again.title).toBe('Call home');
+});
+test('creates a task, and checks only that it answered', async ({ request, made }) => {
+  const res = await request.post('/api/tasks', { data: { title: 'Water plants' } });
+  expect(res.ok()).toBe(true);
+  made.push((await res.json()).id);
+});
+test('marks a task done, and never looks', async ({ request, made }) => {
+  const task = await (await request.post('/api/tasks', { data: { title: 'Sweep' } })).json();
+  made.push(task.id);
+  await request.patch(`/api/tasks/${task.id}`, { data: { done: true } });
+  expect((await request.get(`/api/tasks/${task.id}`)).status()).toBe(200);
+});
+test('a task needs a title', async ({ request }) => {
+  const res = await request.post('/api/tasks', { data: {} });
+  expect(res.status()).toBe(422);
+});
+test.describe('with a task of its own', () => {
+  let id: number;
+  // Setup, not the test: it stays real in every run.
+  test.beforeEach(async ({ request }) => { id = (await (await request.post('/api/tasks', { data: { title: 'Old' } })).json()).id; });
+  test('deletes it', async ({ request }) => {
+    expect((await request.delete(`/api/tasks/${id}`)).status()).toBe(204);
+  });
+});
+test('a browser test that sets up through the API', async ({ page, request, made }) => {
+  const task = await (await request.post('/api/tasks', { data: { title: 'Seen on the page' } })).json();
+  made.push(task.id);
+  await page.goto('/');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Seen on the page' })).toBeVisible();
+});
