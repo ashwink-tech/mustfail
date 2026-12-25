@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path');
 const { builtinModules } = require('module');
 
 const ROOT = path.join(__dirname, '..', '..');
-const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'); // git writes \r\n on Windows
 const listed = dir => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map(f => `${dir}/${String(f).replace(/\\/g, '/')}`).filter(f => /\.m?js$/.test(f));
 const FILES = ['bin/mustfail.js', ...listed('lib')];
 
