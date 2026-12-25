@@ -233,7 +233,7 @@ npx mustfail run --experimental api-tests
 
 This grades tests that call your API with Playwright's `request` and open no browser. Without it they come out not measurable.
 
-mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing.
+mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing. When a test deletes a record and reads it again, one run answers the delete as usual but deletes nothing.
 
 | Your test | Grade |
 | --- | --- |
@@ -241,12 +241,13 @@ mustfail makes every value in a response wrong (texts, numbers, true and false) 
 | checks only the status code of a call that returns data | no data check |
 | loops over the rows, checking only that each has a title | no data check: it also passes with wrong titles and with no rows |
 | expects a 401, 404 or 422 and checks for it | strong |
+| deletes a record, reads it again and checks that it is gone | strong |
 | stays green when its own write fails | weak |
 
 What it leaves alone:
 
 - **Calls outside the test's body.** What `beforeEach`, fixtures and `afterEach` do stays real.
-- **Ids a later call uses, and every id a write returns**, so cleanup never deletes by a wrong id. Links, tokens, dates and page counts stay too.
+- **Every id a write returns, and any value a later call takes from a response to name a record**, so cleanup never deletes somebody else's. mustfail knows an id by its name (`id`, `orderId`, `order_id`, `orderid`), and another field by seeing its value in a later URL. A wrong id it puts in a list is one nobody has. Links, tokens, dates and page counts stay too.
 - **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
 
 A test that reads a record, changes one field and sends the whole record back will send the wrong values. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
