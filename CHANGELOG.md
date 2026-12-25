@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.52 (API tests as an experiment, page errors in the report)
 
 - **`--experimental api-tests` grades tests that call an API with `request` and open no browser.** They came out not
   measurable before, and still do without it. mustfail makes the values of a response wrong, empties its longest list,

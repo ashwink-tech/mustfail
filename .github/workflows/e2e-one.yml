@@ -1,5 +1,5 @@
 name: e2e-one
-# Run the e2e grade check on one OS and browser, by hand: for chasing a difference without
+# Run one e2e suite on one OS and browser, by hand: for chasing a difference without
 # paying for the whole matrix. Actions tab → e2e-one → Run workflow, or
 #   gh workflow run e2e-one -f os=windows-latest -f browser=firefox -f examples=tasks
 on:
@@ -7,7 +7,8 @@ on:
     inputs:
       os: { description: 'Runner', default: windows-latest, type: choice, options: [ubuntu-latest, macos-latest, windows-latest] }
       browser: { description: 'Browser', default: chrome, type: choice, options: [chrome, firefox, webkit] }
-      examples: { description: 'Examples (space-separated; empty for all)', default: '', type: string }
+      suite: { description: 'Suite', default: e2e, type: choice, options: [e2e, e2e-paid, e2e-pr, e2e-api, e2e-stop] }
+      examples: { description: 'Examples for the e2e suite (space-separated; empty for all)', default: '', type: string }
       times: { description: 'How many times to run it', default: '1', type: string }
 
 permissions:
@@ -34,8 +35,9 @@ jobs:
       - name: Run
         shell: bash
         # Through variables: an input put straight into the script would run as part of it.
-        env: { TIMES: '${{ inputs.times }}', EXAMPLES: '${{ inputs.examples }}' }
+        env: { SUITE: '${{ inputs.suite }}', TIMES: '${{ inputs.times }}', EXAMPLES: '${{ inputs.examples }}' }
         run: |
           status=0
-          for i in $(seq 1 "$TIMES"); do echo "== run $i"; node test/e2e.js $EXAMPLES || status=1; done
+          [ "$SUITE" = e2e ] || EXAMPLES=
+          for i in $(seq 1 "$TIMES"); do echo "== run $i"; node "test/$SUITE.js" $EXAMPLES || status=1; done
           exit $status
