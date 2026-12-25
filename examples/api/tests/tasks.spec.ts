@@ -67,9 +67,11 @@ test.describe('with a task of its own', () => {
     expect((await request.delete(`/api/tasks/${id}`)).status()).toBe(204);
   });
 });
-test('a browser test that sets up through the API', async ({ page, request, made }) => {
-  const task = await (await request.post('/api/tasks', { data: { title: 'Seen on the page' } })).json();
+test('a browser test that sets up through the API', async ({ page, request, made }, testInfo) => {
+  // A name of its own: mustfail runs the test several times at once, and two rows with one name would match the locator.
+  const title = `Seen on the page, run ${testInfo.repeatEachIndex}`;
+  const task = await (await request.post('/api/tasks', { data: { title } })).json();
   made.push(task.id);
   await page.goto('/');
-  await expect(page.getByRole('listitem').filter({ hasText: 'Seen on the page' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible();
 });
