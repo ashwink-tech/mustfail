@@ -73,12 +73,14 @@ Set by the command for each phase:
 | `MUSTFAIL_API` | `1` with `--experimental api-tests` |
 | `MUSTFAIL_PREFLIGHT` | Where the wrapper writes what the config says (baseURL, projects) |
 
-Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.
+Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`; and `NO_COLOR`. In CI, mustfail reads what the CI system says about the branch, commit and pull request, and writes to `GITHUB_STEP_SUMMARY`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.
 
 Files in the output folder, each written by one step:
 
 | File | Written by | Holds response samples |
 | --- | --- | --- |
+| `preflight.json` | the temporary config, when mustfail lists the tests | no: baseURL and project names |
+| `changed.json` | Playwright, with `--changed` | no: test names and files |
 | `baseline.json` | reporter, baseline phase | yes |
 | `plan.json`, `retry-plan.json`, `confirm-plan.json` | command | yes |
 | `faults.json` | reporter, then the command when it merges retries and repeats in | error lines |
