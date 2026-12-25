@@ -106,3 +106,17 @@ test('shapeOf skips an id however it is written, and keeps words that only end i
   const keys = json => shapeOf(json).leaves.map(l => l.path[0]);
   assert.deepEqual(keys({ bookingid: 1, userID: 2, order_id: 3, ownerId: 4, amountpaid: 5, isvalid: true, grid: 'A' }), ['amountpaid', 'isvalid', 'grid']);
 });
+
+test('isIdName: a name that only ends like "paid" or "valid" is an id, and capitals change nothing', () => {
+  const { isIdName } = require('../../lib/shared');
+  for (const n of ['id', '_id', 'mediaid', 'areaid', 'intervalid', 'macid', 'tabid', 'taskids', 'jobID', 'orderUUID', 'BOOKING_ID', 'MEDIAID', 'gridId']) assert.ok(isIdName(n), n);
+  for (const n of ['paid', 'PAID', 'TOTAL_PAID', 'amountPaid', 'depositpaid', 'VOID', 'isValid', 'highestBid', 'kids', 'grid', 'title', 0]) assert.ok(!isIdName(n), String(n));
+});
+
+test('wrongShift: no wrong number is a right one, and one large number does not make the rest large', () => {
+  const { wrongShift } = require('../../lib/shared');
+  assert.equal(wrongShift([]), 7); assert.equal(wrongShift([1, 2]), 7);
+  assert.equal(wrongShift([1, 8, 3, 1766600000000]), 8);
+  const many = Array.from({ length: 200000 }, (_, i) => i), t = Date.now(), all = new Set(many), s = wrongShift(many);
+  assert.ok(many.every(n => !all.has(n + s))); assert.ok(Date.now() - t < 5000);
+});

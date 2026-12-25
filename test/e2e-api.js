@@ -24,6 +24,8 @@ const WANT = {
   'creates an order': 'strong',
   'lists the order it made': 'strong',
   'a deleted order is gone': 'strong',
+  'creates an invoice': 'strong',
+  'creates an invoice that afterAll deletes': 'strong',
   [PAGE]: 'strong',
 };
 
@@ -50,9 +52,10 @@ async function main() {
   assert.match(on.reason('a deleted order is gone'), /DELETE \/api\/orders\/:id answered as usual but deleted nothing/);
   assert.match(on.reason(PAGE), /`tasks\[\*\]\.title` changed/, 'a browser test is graded on its page');
   assert.ok(on.results.every(x => x.title === PAGE || !x.suggestions), 'no browser code suggested for an API test');
-  const { titles, strays, firstOrders } = await (await fetch(`${URL_}/api/stats`)).json();
+  const { titles, strays, firstOrders, lostInvoices } = await (await fetch(`${URL_}/api/stats`)).json();
   assert.equal(strays, 0, 'a cleanup was given a wrong id');
   assert.equal(firstOrders, 20, 'an order that no test made was deleted');
+  assert.deepEqual(lostInvoices, [], 'an invoice that no test made was deleted');
   assert.deepEqual(titles.slice(0, 2), ['Buy milk', 'Pay rent'], 'the tasks that were there still are');
   assert.ok(!titles.some(t => /^mustfail-/.test(t)), 'no wrong value was saved');
   console.log(`ok   api-tests: ${on.results.length} tests match, cleanup untouched (${Math.round((Date.now() - t0) / 1000)}s)`);

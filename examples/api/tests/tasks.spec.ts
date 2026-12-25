@@ -87,6 +87,27 @@ test.describe('orders', () => {
     expect((await request.get(`/api/orders/${order.orderid}`)).status()).toBe(404);
   });
 });
+// Deleted by a number, in the query, and once where mustfail cannot see it: in afterAll.
+test.describe('invoices', () => {
+  const later: number[] = [];
+  let number: number | undefined;
+  test.afterEach(async ({ request }) => { if (number) await request.delete('/api/invoices', { params: { number } }); number = undefined; });
+  test.afterAll(async () => {
+    const context = await api.newContext({ baseURL: 'http://localhost:4129' });
+    for (const n of later.splice(0)) await context.delete('/api/invoices', { params: { number: n } });
+    await context.dispose();
+  });
+  test('creates an invoice', async ({ request }) => {
+    const invoice = await (await request.post('/api/invoices', { data: { customer: 'Asha' } })).json();
+    number = invoice.number;
+    expect(invoice.customer).toBe('Asha');
+  });
+  test('creates an invoice that afterAll deletes', async ({ request }) => {
+    const invoice = await (await request.post('/api/invoices', { data: { customer: 'Ravi' } })).json();
+    later.push(invoice.number);
+    expect(invoice.customer).toBe('Ravi');
+  });
+});
 test('a browser test that sets up through the API', async ({ page, request, made }, testInfo) => {
   // A name of its own: mustfail runs the test several times at once, and two rows with one name would match the locator.
   const title = `Seen on the page, run ${testInfo.repeatEachIndex}`;

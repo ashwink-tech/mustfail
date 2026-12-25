@@ -234,3 +234,32 @@ test('an id is used in a URL when it is a whole part of the path', async () => {
   const used = async path => { const rec = apiRecorder(always); await rec.handle(call('GET', '/tasks'), async () => answer([{ id: 1 }, { slug: 'a b/c' }])); await rec.handle(call('DELETE', path), async () => answer('', { status: 204 })); return !!rec.endpoints()[0].idsUsed; };
   assert.deepEqual([await used('/tasks/12'), await used('/tasks/1'), await used('/tasks/a%20b%2Fc'), await used('/tasks/1/notes')], [false, true, true, true]);
 });
+
+// Found by reviewing alpha.54 with a server that logged deletes of records no test had made.
+const changedAfter = async (first, ...later) => {
+  const rec = apiRecorder(always);
+  await rec.handle(call('POST', '/orders'), async () => answer(first, { url: `${API}/orders`, status: 201 }));
+  for (const c of later) await rec.handle(c, async () => answer('', { status: 204 }));
+  const fault = planApiTest([{ traffic: { endpoints: rec.endpoints() } }]).faults.find(f => f.op === 'change-data');
+  return (await apiFaulter(fault, always).handle(call('POST', '/orders'), async () => answer(first, { status: 201 }))).json();
+};
+test('what a delete names in its query, its body or part of its path is kept', async () => {
+  const deletes = [call('DELETE', '/orders?position=21'), call('DELETE', '/orders', '{"position":21}'), call('POST', '/orders/delete', '{"rows":[21]}'), call('DELETE', '/files/order-21.pdf'),
+    call('POST', '/graphql', '{"query":"mutation { deleteOrder(position: 21) }"}')];
+  for (const d of deletes) assert.deepEqual(await changedAfter({ position: 21, price: 40 }, d), { position: 21, price: 47 }, `${d.method} ${d.url} ${d.body}`);
+  const read = await changedAfter({ position: 21, price: 40 }, call('GET', '/orders?limit=40&position=21'));
+  assert.deepEqual(read, { position: 28, price: 47 }, 'a query that only reads keeps nothing');
+});
+test('a field with the same number as an id in a delete goes wrong, to a number nobody has', async () => {
+  const out = await changedAfter({ position: 21, total: 21, customer: { id: 21 } }, call('DELETE', '/orders/21'));
+  assert.deepEqual(out, { position: 1_000_000_028, total: 28, customer: { id: 21 } }, 'a count stays small: a test may loop up to it');
+});
+test('a wrong order number, code or reference is one nobody has, seen in a delete or not', () => {
+  for (const k of ['number', 'orderNumber', 'invoice_no', 'orderno', 'code', 'bookingRef', 'SKU']) assert.equal(changeData({ [k]: 21 }).json[k], 1_000_000_028, k);
+  for (const k of ['price', 'numbers', 'piano', 'decode']) assert.equal(changeData({ [k]: 21 }).json[k], 28, k);
+  assert.equal(changeData({ code: 1.5 }).json.code, 8.5);
+});
+test('a number far down a long list is still kept when a delete names it', async () => {
+  const rows = Array.from({ length: 3000 }, (_, i) => ({ position: 5000 + i, title: `t${i}` }));
+  assert.equal((await changedAfter(rows, call('DELETE', '/orders/7900')))[2900].position, 7900);
+});

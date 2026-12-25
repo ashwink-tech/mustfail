@@ -247,10 +247,10 @@ mustfail makes every value in a response wrong (texts, numbers, true and false) 
 What it leaves alone:
 
 - **Calls outside the test's body.** What `beforeEach`, fixtures and `afterEach` do stays real.
-- **Every id a write returns, and any value a later call takes from a response to name a record**, so cleanup never deletes somebody else's. mustfail knows an id by its name (`id`, `orderId`, `order_id`, `orderid`), and another field by seeing its value in a later URL. A wrong id it puts in a list is one nobody has. Links, tokens, dates and page counts stay too.
+- **Every id a write returns, and any value a later call takes from a response to name a record**, so cleanup never deletes somebody else's. mustfail knows an id by its name (`id`, `orderId`, `order_id`, `orderid`), and another field by seeing its value in a later path, or in the query or body of a delete. A wrong id, order number, code or reference is one nobody has. Links, tokens, dates and page counts stay too.
 - **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
 
-A test that reads a record, changes one field and sends the whole record back will send the wrong values. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
+A test that reads a record, changes one field and sends the whole record back will send the wrong values. A record deleted by a number mustfail cannot tell is a name (a field called `position`, used only in `afterAll`) can still be the wrong one, and a test whose own delete is held back leaves its record behind. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
 
 ## Limits today
 
