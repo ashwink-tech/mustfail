@@ -1,16 +1,20 @@
 # Changelog
 
-## 0.1.0-alpha.54 (API tests: cleanup never deletes another record)
+## 0.1.0-alpha.54 (API tests: cleanup stays away from other records)
 
 - **`--experimental api-tests` could make a test's cleanup delete another record.** mustfail knew an id by names like
   `orderId` and `order_id`, not `orderid` or `orderID`, and changed those by 7 like any number. A test that deletes by
-  the id it got back then deleted by a wrong one. Every spelling counts as an id now, and so does any field whose value a
-  later call puts in its URL. Browser tests no longer change such ids either. Found by running public API suites.
+  the id it got back then deleted by a wrong one. Every spelling counts as an id now (`mediaid` too, not only names that
+  do not end like "paid" or "valid"), and so does any field whose value a later call puts in its path, or a delete puts in
+  its query or body. Browser tests no longer change such ids either. Found by running public API suites.
+- `--experimental api-tests`: a wrong order number, code or reference is one nobody has. A cleanup in `afterAll`, which
+  mustfail cannot see in the baseline, deleted by it.
 - `--experimental api-tests`: a test that deletes a record, reads it again and checks that it is gone is graded by a run
   in which the delete answers as usual but deletes nothing. Such tests came out "no data check" or "strong", depending
   on what else they called.
 - A wrong number is never one another row already has. In a list numbered 1 to 20, adding 7 left most numbers in place,
-  so a test that finds its own row stayed green and came out "weak".
+  so a test that finds its own row stayed green and came out "weak". One large number in the response, such as a time in
+  milliseconds, does not make the others large.
 - `--experimental api-tests`: the simulated outage is not sent as JSON. A test that checks only the type of the answer
   came out "decorative". An id is no longer taken as used because another one starts with it (`/tasks/12` and task 1).
 - `--experimental api-tests`: a test that calls a URL with a `%` that starts no escape (`/search?q=100%`), after a call that
