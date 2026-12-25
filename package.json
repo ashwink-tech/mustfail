@@ -1,6 +1,6 @@
 {
   "name": "mustfail",
-  "version": "0.1.0-alpha.50",
+  "version": "0.1.0-alpha.52",
   "description": "Finds Playwright tests that stay green when the app is broken. No changes to your tests.",
   "license": "MIT",
   "author": "Ashwin (https://github.com/ashwink-tech)",
@@ -22,6 +22,9 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "tag": "latest"
+  },
   "engines": {
     "node": ">=20"
   },

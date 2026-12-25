@@ -43,13 +43,17 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `output.js` | The files in the output folder |
 | core, pure | `plan.js`, `evidence.js` | Which faults each test gets; what fix suggestions will need |
 | | `grade.js`, `grades.js`, `runs.js` | The grading rules; the names and order of grades; how one run ended |
+| | `api-plan.js`, `api-grade.js` | The same two jobs for tests that only call an API (`--experimental api-tests`) |
 | | `lost.js`, `confirm.js` | Which runs to retry or repeat, and how to merge them |
 | | `compare.js`, `target.js`, `shared.js` | Changes since the last run; what counts as local; endpoints and response shapes |
+| | `colour.js` | Red and green, or plain text where a terminal cannot or should not show them |
 | core | `call-site.js`, `suggest.js`, `fix.js` | Read the user's test files; only `fix.js` writes them |
-| | `report.js`, `saved.js` | The report; the saved grades file |
-| | `changed.js`, `authors.js`, `upload.js` | Git, and the one request mustfail makes itself |
+| | `report.js`, `summary.js`, `saved.js` | The report; the GitHub Actions summary page; the saved grades file |
+| | `changed.js`, `authors.js` | What git says: changed files, who last changed a test |
+| | `paid.js`, `upload.js` | The two requests mustfail makes itself: what the user's plan includes, and sending grades |
 | worker | `register.js`, `register-esm.mjs`, `esm-hooks.mjs`, `hook-scope.js` | Give the user's files mustfail's `@playwright/test` |
 | | `shim.js`, `shim.mjs`, `fixture.js`, `expect-wrap.js` | Record traffic and assertions; apply faults |
+| | `api-calls.js` | The same for calls made with Playwright's `request` |
 | | `reporter.js` | Writes one row per run |
 
 "Pure" modules work on data they are given: no files, programs or requests. (`grade.js` asks `call-site.js` for a helper's name.) That is why a saved run can be graded again without a browser.
@@ -66,6 +70,7 @@ Set by the command for each phase:
 | `MUSTFAIL_REPEAT` | How many times each test runs |
 | `MUSTFAIL_EXPECT_MS`, `MUSTFAIL_ACTION_MS` | Assertion and action time limits in fault runs |
 | `MUSTFAIL_ROOT` | The folder of the user's config |
+| `MUSTFAIL_API` | `1` with `--experimental api-tests` |
 | `MUSTFAIL_PREFLIGHT` | Where the wrapper writes what the config says (baseURL, projects) |
 
 Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.
@@ -80,7 +85,7 @@ Files in the output folder, each written by one step:
 | `retry.json`, `confirm.json` | reporter | error lines |
 | `report.json`, `report.html` | command | error lines and suggested values |
 
-`mustfail-grades.json`, which users commit, is the only one kept between versions, so its format must stay readable.
+`mustfail-grades.json`, which users commit, is the only one kept between versions, so its format must stay readable. `report.json` has a `version` for tools that read it: it goes up when a field is removed, renamed or given another meaning.
 
 ## Decisions
 
@@ -88,7 +93,7 @@ Each with what it costs.
 
 **Hook at load time, not a wrapper API.** Imports of `@playwright/test` are redirected, so tests need no edits. *Cost:* two hooks to maintain (CommonJS and ES modules), a need for Node 20.6 with ES modules, and a dependence on how Playwright loads files. CI runs six Playwright versions for this reason.
 
-**Fail responses in the browser, not in the app.** `context.route` needs nothing from the backend and touches no data. *Cost:* data fetched on the server (SSR) and API-only tests cannot be graded.
+**Fail responses in the browser, not in the app.** `context.route` needs nothing from the backend and touches no data. *Cost:* data fetched on the server (SSR) never reaches the browser, so tests of it cannot be graded. Tests that only call an API need a second way in (`api-calls.js`).
 
 **One Playwright call for all faults, with `repeatEach`.** Each repeat of a test is one fault. Starting Playwright per fault would start the web server, logins and browsers each time. *Cost:* anything that changes which repeat runs where breaks the plan. That is why retries and the repeat count are set on every project, and `--shard` is refused.
 
@@ -98,10 +103,12 @@ Each with what it costs.
 
 **No dependencies.** People run this inside their own test suite, with their credentials around it. *Cost:* the argument parser and the scanner in `fix.js` that finds the end of a test are our own. The scanner gives up, rather than guess, when it cannot place an edit.
 
+**Grading never waits for a plan.** Grades, reasons and fixes are free and make no request. The outage tag, colour and the summary page come with a mustfail cloud plan: a run that uses one asks once, sending the upload key and nothing else. When the server cannot answer, they stay on. *Cost:* an outage of ours gives them away for a while, which is better than turning a customer's CI red.
+
 **Grades are names, not a score.** A number would invite a threshold that means nothing. *Cost:* harder to put on a chart.
 
 ## Known weak spots
 
 - `fixture.js` holds both the recorder and the fault injector. They change for different reasons, but share the context hook and the endpoint rules. Split it when one of them next needs real work.
 - What counts as a save, a login or telemetry is a set of name patterns in `shared.js`. They will be wrong for some APIs, and users cannot correct them yet.
-- `report.json` has no version number. Tools that read it cannot tell when its shape changes.
+- API tests have a planner and a grader of their own, checked so far only on `examples/api`. The rules they share with browser tests are in `runs.js` and `grades.js`; keep it that way.

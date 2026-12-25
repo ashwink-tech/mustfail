@@ -1,6 +1,40 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.52 (API tests as an experiment, page errors in the report)
+
+- **`--experimental api-tests` grades tests that call an API with `request` and open no browser.** They came out not
+  measurable before, and still do without it. mustfail makes the values of a response wrong, empties its longest list,
+  fails the test's own write, and runs once with every call failing. Setup and cleanup stay real, and so do ids that a
+  later call or a cleanup may use. The README says how each kind of test is graded.
+- **A test that stays green while the page breaks now says so.** When the page threw an error nothing caught in a run
+  the test passed, the reason or a note says it, and the report shows the error. Grades do not change. The error text
+  stays on your machine: it is not uploaded, nor put on the GitHub Actions summary.
+- `report.json` has a `version` (now 1), and names the mustfail version that wrote it.
+- Node 26 printed a deprecation warning (`DEP0205`) in every phase. From Node 26 on, mustfail uses the replacement.
+- Terminal codes in a test's title or an error are left out of the output, where they could garble it.
+- The README, and the reason of a test with no API calls, said mustfail cannot see `browser.newContext()`. It can. What it
+  cannot see is a browser the test launches itself.
+
+## 0.1.0-alpha.51 (tests that survive an outage, coloured output, GitHub Actions summary, grading and safety fixes)
+
+The first three come with a mustfail cloud plan or trial. Grading, reasons and fixes stay free.
+
+- **`@survives-outage`**: a test with this Playwright tag is not run with every API call failing, and keeps the faults
+  that change its data. An app that falls back to cached data used to get its good tests graded "decorative"; tagged,
+  they can earn "strong". Staying green when its own write fails is not held against a tagged test.
+  `mustfail save` records which grades were made with the tag. A run that cannot use it (a pull request from a fork has
+  no key) does not compare those tests under `--fail-on weaker`, lists them, and `save` keeps their grades.
+- **Coloured terminal output**: green for strong; red for decorative, weak and weakened tests and for failed `--fail-on`
+  checks. Off in files and pipes, and where `NO_COLOR` is set.
+- **The grades show on the GitHub Actions summary page**, so a reviewer need not open the log: the tests that got
+  weaker or have a grade that fails the run, how many tests have each grade, and each test with its reason and a link
+  to its code. One run only, with no history. Set `MUSTFAIL_UPLOAD_KEY` on the `mustfail run` step.
+  `--no-summary` turns it off, and a problem writing it never changes the exit code.
+- **The plan check**: `mustfail run` asks mustfail cloud whether the plan includes these, with `MUSTFAIL_UPLOAD_KEY` or
+  `--key`, once and only when a run has a tagged test, a terminal to colour or a GitHub
+  Actions summary to write. It sends the key and nothing else. With no key it makes no call. When the server cannot be reached the features stay on.
+
+The rest is for everyone.
 
 ### Wrong or missing grades
 
@@ -10,6 +44,9 @@
   fault runs: the second of two graded every test "not measurable" and still exited 0.
 - A persisted GraphQL query named `SettingsPage`, `AddressList` or `CancelledOrders` was taken for a write (set, add,
   cancel) and its data was never changed. Only a whole first word counts now.
+- **A setup project (a sign-in) slower than the tests' own checks no longer stops the run.** It got the short assertion
+  timeout meant for fault runs, failed, and nothing was graded. It now keeps your config's time limits, and when a setup
+  test does fail before the fault runs, mustfail names it.
 
 ### Safety
 

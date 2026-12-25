@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** `mustfail run` makes no calls of its own. It changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
+**Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets. mustfail stops when your `baseURL` is not local, or when the baseline shows your tests saving to an address that is not, unless you pass `--allow-remote`. It knows a save by its shape (see [Limits today](#limits-today)), so a remote `POST` that answers 200 on a plain path gets past that check.
 
@@ -42,7 +42,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 | Grade | Rule |
 | --- | --- |
-| **Decorative** | Passed a run where every API call returned 500, or ran no assertion |
+| **Decorative** | Passed a run where every API call returned 500, or ran no assertion. If the app is meant to work in an outage, see [`@survives-outage`](#extras-with-a-mustfail-cloud-plan) |
 | **Weak** | Failed that run, but passed when mustfail changed its own data or failed its own write (a create, update, delete or save returned 500 and nothing it checks noticed) |
 | **No data check** | Fails when the page can't load, but none of its assertions ties to a server value, and it stayed green when mustfail changed or emptied its data. Fine for browser-only behaviour like form rules or date pickers; a gap if you meant the test to verify data |
 | **Strong** | An assertion failed when mustfail changed a value the test displays, emptied its list, flipped the true/false fields in its rows, or failed its write. Marked "via a helper" when the only failing assertion sits in a setup helper (`createX`, `waitForX`) rather than the test or a check helper (`expectX`, `verifyX`) |
@@ -85,6 +85,18 @@ suggestion applied, and all of its tests come out strong.
 
 Run it again into the same output folder and the new report ends with the tests whose grade changed (stronger, weaker, other). The HTML report shows each one's previous grade.
 
+**When the page itself broke.** If the page threw an error that nothing caught while a test stayed green, the reason says so, and the report shows the error under it:
+
+```
+  shop.spec.ts:4  shop opens
+      Stayed green with every API call failing (1 call failed), while the page threw an uncaught error.
+      page error: TypeError: Cannot read properties of undefined (reading 'name')
+```
+
+It never changes a grade. Errors the page also throws with no fault are left out. The error text can quote response data, so it stays in the report: `mustfail upload` and the GitHub Actions summary leave it out.
+
+`report.json` starts with `version`, the shape of the file. It goes up only when a tool that reads the file would get something wrong.
+
 mustfail hooks in at load time. In your own files, imports of `@playwright/test` (and `playwright/test`) resolve to a thin wrapper that adds the fixtures. Playwright runs from the folder you started mustfail in, as `npx playwright test -c <config>` would. mustfail writes nothing to your repo except the output folder (`.mustfail/` by default). The temporary config that wraps yours lives there, and mustfail removes it at the end.
 
 That config is yours with a few settings changed for the run:
@@ -114,6 +126,7 @@ npx mustfail run [options] [-- <extra playwright test args>]
                              or if one got weaker than its saved grade: weaker
       --grades <file>        The saved grades file (default: mustfail-grades.json)
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
+      --no-summary           In GitHub Actions, do not add the grades to the run's summary page
       --yes                  Skip the confirmation prompt
   -h, --help                 Show this help
   -v, --version              Show mustfail's version
@@ -128,6 +141,29 @@ Exit codes:
 - **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a remote target without `--allow-remote`, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
+
+### Extras with a mustfail cloud plan
+
+Grading, reasons and fixes are free and need no account. Three extras come with a [mustfail cloud](https://mustfail.com) plan or trial. Set `MUSTFAIL_UPLOAD_KEY` to an upload key from its settings, in your shell or on the CI step that runs `mustfail run` (or pass `--key`):
+
+```yaml
+- run: npx mustfail run --yes
+  env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
+```
+
+**Tests that should survive an outage.** An app that falls back to cached or built-in data keeps working when every API call fails, so a good test of it stays green and gets "decorative". Tag the test, or its `describe`:
+
+```ts
+test('shows the last known rates', { tag: '@survives-outage' }, async ({ page }) => { ... });
+```
+
+mustfail then leaves out the run where every API call fails, and still changes the data the test reads. If an assertion fails on the changed data, the test is strong. A tagged test that stays green when its own write fails isn't marked down for it, but one that misses wrong data still is, and one with no assertion is still decorative.
+
+**Coloured output.** On a terminal, strong tests are green; decorative, weak and weakened tests and failed `--fail-on` checks are red. Files and pipes get plain text, and so does a terminal where `NO_COLOR` is set.
+
+**Grades on the GitHub Actions summary page.** In GitHub Actions, `mustfail run` adds its grades to the run's summary page: the tests that got weaker or have a grade that fails the run, how many tests have each grade, and each test with its reason and a link to its code. It covers that run only. `--no-summary` turns it off.
+
+Without a plan nothing is added to the summary page, and the tag does nothing: the test is graded like any other and a note says so. That includes pull requests from forks, which get no secrets on GitHub: `--fail-on weaker` doesn't compare a test there that was saved with its tag in use, and lists it instead. A plain `--fail-on decorative` has no saved grade to go by and does fail on one, so use `--fail-on weaker` if you take pull requests from forks. If mustfail cloud can't be reached, the extras stay on, so an outage there can't fail your build. `MUSTFAIL_SERVER` (or `--server`) names another server.
 
 ### Experimental faults
 
@@ -189,13 +225,39 @@ A test already decorative stays allowed; a strong test that drops to weak fails 
 
 When tests improve, or a lower grade is intended, run `npx mustfail save` again and commit the file; it prints every grade it lowers. After a `--changed` run it updates only the tests that ran. A test the run couldn't judge (it failed or wavered with no fault, or was skipped) keeps the grade it had. Grades saved from a run with `--experimental` compare only with runs that use it too, since those faults can raise a grade. The file holds test names and grades, never response data.
 
+## API tests (experimental)
+
+```
+npx mustfail run --experimental api-tests
+```
+
+This grades tests that call your API with Playwright's `request` and open no browser. Without it they come out not measurable.
+
+mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing.
+
+| Your test | Grade |
+| --- | --- |
+| checks a value that came back | strong |
+| checks only the status code of a call that returns data | no data check |
+| loops over the rows, checking only that each has a title | no data check: it also passes with wrong titles and with no rows |
+| expects a 401, 404 or 422 and checks for it | strong |
+| stays green when its own write fails | weak |
+
+What it leaves alone:
+
+- **Calls outside the test's body.** What `beforeEach`, fixtures and `afterEach` do stays real.
+- **Ids a later call uses, and every id a write returns**, so cleanup never deletes by a wrong id. Links, tokens, dates and page counts stay too.
+- **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
+
+A test that reads a record, changes one field and sends the whole record back will send the wrong values. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
+
 ## Limits today
 
 - **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
-- **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser context the test creates itself (`browser.newContext()`), or API-only tests. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
+- **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser the test launches itself (`chromium.launch()`), or, unless you turn on [`--experimental api-tests`](#api-tests-experimental), tests that only call an API. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
-- **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, Node 20.6+). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
-- **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`. A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
+- **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, or `module.registerHooks` from Node 26 on). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
+- **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`, unless you turn on [`--experimental api-tests`](#api-tests-experimental). A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
 - **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
 - **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. Booleans outside lists, or in lists with neither sign, stay as they are.
 - **mustfail reads the first five rows of a list** for matching. A row your test creates far down a long list won't link to its assertion.
@@ -206,7 +268,7 @@ When tests improve, or a lower grade is intended, run `npx mustfail save` again 
 - **mustfail repeats only the deciding run.** A test with a race in it can stop at a different step each time: a wait one run, an assertion the next. mustfail runs the deciding run of a strong or write-gated grade twice and counts the weaker result. Two runs catch such a race often, not always, and mustfail runs the deciding run of any other grade once.
 - **Two baseline runs** catch some flaky tests and miss others.
 - **Runtime:** a full run takes about 3 to 4 times your suite's runtime. Use `--changed` or pass extra Playwright args to scope it.
-- **Tested on Playwright 1.50 to 1.65** (1.50, 1.53, 1.56, 1.59, 1.62 and 1.65, every example grade identical) and Node 20, 22 and 24, on Linux, macOS and Windows, with Chrome, Firefox and WebKit (every example grade identical in CI). Also run with Chrome/Chromium against Strapi's admin, settings and content-manager e2e tests.
+- **Tested on Playwright 1.50 to 1.65** (1.50, 1.53, 1.56, 1.59, 1.62 and 1.65, every example grade identical) and Node 20, 22, 24 and 26, on Linux, macOS and Windows, with Chrome, Firefox and WebKit (every example grade identical in CI). Also run with Chrome/Chromium against Strapi's admin, settings and content-manager e2e tests.
 
 ## How this differs from similar tools
 
@@ -224,10 +286,14 @@ How it is built and why: [docs/architecture.md](https://github.com/ashwink-tech/
 ```
 npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/
+node test/e2e-paid.js      # the @survives-outage tag with and without a plan, on examples/rates
+node test/e2e-api.js       # API tests with --experimental api-tests, on examples/api
 node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions
 ```
+
+Releases: [docs/releasing.md](https://github.com/ashwink-tech/mustfail/blob/main/docs/releasing.md).
 
 The examples need Google Chrome installed (they use `channel: 'chrome'`). The e2e script generates `examples/tasks-esm` from `examples/tasks`, so edit the tasks app and leave the copy alone. It also generates `examples/cart odd` from `examples/cart`, with the awkward setups that broke mustfail before: spaces in paths, a bare `globalSetup` name, `maxFailures`, an import from `playwright/test` and an output folder outside the project.
 

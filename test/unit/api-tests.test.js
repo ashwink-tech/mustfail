@@ -1,0 +1,153 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+process.env.MUSTFAIL_API = '1'; // read when the module loads
+const { patchRequest, setHandler, apiRecorder, apiFaulter, _internal: { changeData, longestList, emptyList, describe } } = require('../../lib/api-calls');
+const { planApiTest } = require('../../lib/api-plan');
+const { grade } = require('../../lib/grade');
+const { buildPlan } = require('../../lib/plan');
+const { row, faultRow } = require('./helpers');
+
+const API = 'http://api.test', KEY = 'chromium › a.spec.ts › t';
+const answer = (json, { status = 200, url = `${API}/tasks`, type = 'application/json' } = {}) => ({ status: () => status, url: () => url, headers: () => ({ 'content-type': type }), body: async () => Buffer.from(typeof json === 'string' ? json : JSON.stringify(json)), marker: 'server' });
+const call = (method, path, body = null) => ({ method, url: API + path, body });
+const always = { active: () => true };
+
+test('changeData: texts, numbers and booleans go wrong; links, dates, tokens, paging and ids do not', () => {
+  const before = { id: 7, title: 'Milk', done: false, price: 42, tags: ['a', 'b'], url: 'https://x.test', createdAt: '2026-12-24T10:00:00Z', access_token: 'abc', page: 1, hasMore: false, nothing: null, owner: { ownerId: 3, name: 'Ann' } };
+  const { json, changed } = changeData(before);
+  assert.equal(changed, 6);
+  assert.equal(json.done, true); assert.notEqual(json.price, 42); assert.notEqual(json.title, 'Milk'); assert.notEqual(json.owner.name, 'Ann'); assert.notEqual(json.tags[0], json.tags[1]);
+  for (const k of ['id', 'url', 'createdAt', 'access_token', 'page', 'hasMore', 'nothing']) assert.equal(json[k], before[k], k);
+  assert.equal(json.owner.ownerId, 3);
+  assert.equal(before.title, 'Milk', 'the original is left as it was');
+});
+
+test('changeData with ids: an id becomes one nobody has, never a neighbour\'s', () => {
+  const { json } = changeData({ id: 7, uuid: '123e4567-e89b-12d3-a456-426614174000' }, { ids: true });
+  assert.ok(json.id < 0); assert.match(json.uuid, /^mustfail-/);
+});
+
+test('changeData: a list or a single value as the whole response', () => {
+  assert.equal(changeData(['a', 'b']).changed, 2); assert.notEqual(changeData('ok').json, 'ok');
+  assert.deepEqual(changeData({}), { json: {}, changed: 0 }); assert.deepEqual(changeData(null), { json: null, changed: 0 });
+});
+
+test('longestList and emptyList', () => {
+  assert.deepEqual(longestList({ a: [1], data: { rows: [1, 2, 3] }, b: [] }), { path: ['data', 'rows'], length: 3 });
+  assert.deepEqual(longestList([{}]), { path: [], length: 1 }); assert.equal(longestList({ rows: [] }), null);
+  assert.deepEqual(emptyList({ data: { rows: [1] }, n: 1 }, ['data', 'rows']), { json: { data: { rows: [] }, n: 1 }, changed: 1 });
+  assert.deepEqual(emptyList([1], []), { json: [], changed: 1 });
+  assert.equal(emptyList({ data: null }, ['data', 'rows']).changed, 0);
+});
+
+test('describe: relative and full addresses, parameters, a body of any kind, and a call it cannot read', () => {
+  const c = {};
+  assert.deepEqual(describe(c, 'https://x.test/a?z=1', { method: 'post', data: { t: 1 }, params: { q: 2 } }), { method: 'POST', url: 'https://x.test/a?z=1&q=2', body: '{"t":1}' });
+  assert.equal(describe(c, '/a').url, 'http://base-url.unknown/a'); assert.equal(describe(c, '/a').method, 'GET');
+  assert.equal(describe(c, { url: () => 'https://x.test/b', method: () => 'PUT', postData: () => 'hi' }).body, 'hi');
+  assert.equal(describe(c, 'http://[bad'), null);
+});
+
+test('patchRequest: every context made is watched, once, and calls go through untouched when no test is running', async () => {
+  class Context { async fetch(url, o) { return [url, o, this instanceof Context]; } get(url, o) { return this.fetch(url, { ...o, method: 'GET' }); } }
+  const request = { newContext: async () => new Context() };
+  patchRequest(request); const once = request.newContext; patchRequest(request);
+  assert.equal(request.newContext, once);
+  const c = await request.newContext({ baseURL: `${API}/v1/` });
+  assert.deepEqual(await c.get('/x'), ['/x', { method: 'GET' }, true]);
+  let got; setHandler((what, send) => { got = what; return send(); });
+  try { await c.get('tasks'); } finally { setHandler(null); }
+  assert.deepEqual(got, { method: 'GET', url: `${API}/v1/tasks`, body: null });
+});
+
+test('apiRecorder: only the body\'s calls, with what each response holds and whether its ids are used again', async () => {
+  let body = false;
+  const rec = apiRecorder({ active: () => body });
+  await rec.handle(call('POST', '/setup'), async () => answer({ id: 1 }, { status: 201 }));
+  body = true;
+  const res = answer({ tasks: [{ id: 5, title: 'a' }, { id: 6, title: 'b' }] });
+  assert.equal(await rec.handle(call('GET', '/tasks'), async () => res), res, 'the test gets the server\'s own response');
+  await rec.handle(call('GET', '/users'), async () => answer([{ id: 90 }]));
+  body = false;
+  await rec.handle(call('DELETE', '/tasks/5'), async () => answer('', { status: 204 }));
+  const [tasks, users, ...rest] = rec.endpoints();
+  assert.deepEqual(rest, []);
+  assert.deepEqual([tasks.values, tasks.ids, tasks.idsUsed, tasks.list], [2, 2, true, { path: ['tasks'], length: 2 }], 'cleanup used an id');
+  assert.deepEqual([users.values, users.ids, users.idsUsed], [0, 1, undefined]);
+});
+
+test('apiRecorder: a response it cannot read never fails the test', async () => {
+  const rec = apiRecorder(always), odd = { status: () => { throw new Error('gone'); } };
+  assert.equal(await rec.handle(call('GET', '/x'), async () => odd), odd);
+  await assert.rejects(rec.handle(call('GET', '/x'), async () => { throw new Error('refused'); }), /refused/, 'the test still sees its own error');
+});
+
+test('apiFaulter: outage and failed write never reach the server; wrong data does, and keeps the rest of the response', async () => {
+  let sent = 0; const send = async () => { sent++; return answer({ title: 'Milk' }); };
+  const down = await apiFaulter({ op: 'blackout' }, always).handle(call('POST', '/tasks'), send);
+  assert.deepEqual([down.status(), down.ok(), sent], [500, false, 0]); assert.match((await down.json()).error, /mustfail/);
+  assert.deepEqual([down.constructor.name, down._apiName, await down._fetchLog()], ['APIResponse', 'APIResponse', []], 'what expect(response).toBeOK() looks at');
+  const f = apiFaulter({ op: 'change-data', endpoint: `GET ${API}/tasks` }, always);
+  const r = await f.handle(call('GET', '/tasks'), send);
+  assert.notEqual((await r.json()).title, 'Milk'); assert.equal(JSON.parse(await r.text()).title, (await r.json()).title); assert.equal(JSON.parse(await r.body()).title, (await r.json()).title);
+  assert.deepEqual([r.status(), r.marker, f.stats.applied], [200, 'server', 1]);
+  assert.equal((await (await f.handle(call('GET', '/users'), async () => answer({ title: 'Milk' }))).body()).toString(), '{"title":"Milk"}', 'another call is left alone');
+  // The context's baseURL is not known: the path still tells which call it is.
+  await f.handle({ method: 'GET', url: 'http://base-url.unknown/tasks', body: null }, send); assert.equal(f.stats.applied, 2);
+  const idle = apiFaulter({ op: 'blackout' }, { active: () => false }), before = sent;
+  await idle.handle(call('DELETE', '/tasks/5'), send); assert.deepEqual([sent - before, idle.stats.applied], [1, 0], 'cleanup stays real');
+});
+
+const e = (method, path, o = {}) => ({ key: `${method} ${API}${path}`, method, url: API + path, status: 200, count: 1, real: 1, mocked: false, write: method !== 'GET', auth: false, telemetry: false, values: 2, ids: 0, list: null, last: 1, ...o });
+const planOf = (...endpoints) => planApiTest([{ traffic: { api: true, endpoints } }]);
+const ops = p => p.faults.map(f => f.op + (f.endpoint ? ` ${f.endpoint.replace(API, '')}` : '') + (f.ids ? ' +ids' : ''));
+
+test('planApiTest: the last calls first, one list, one write, and ids only where nothing needs them', () => {
+  assert.deepEqual(ops(planOf(e('POST', '/tasks', { status: 201, last: 1, ids: 1 }), e('GET', '/tasks', { last: 2, ids: 2, list: { path: ['tasks'], length: 2 } }), e('GET', '/me', { last: 3, ids: 1, idsUsed: true }))),
+    ['blackout', 'change-data GET /me', 'change-data GET /tasks +ids', 'change-data POST /tasks', 'empty-list GET /tasks', 'fail-write POST /tasks']);
+  assert.deepEqual(ops(planOf(e('GET', '/ids', { values: 0, ids: 3 }))), ['blackout', 'change-data GET /ids +ids']);
+});
+
+test('planApiTest: a call the API already fails, a test of a refusal, and a test with no call', () => {
+  assert.match(planOf(e('GET', '/x', { status: 500, failed: true })).excluded, /already fails for it with no fault \(GET \/x answered 500\)/);
+  const refused = planOf(e('POST', '/tasks', { status: 422, values: 0 }));
+  assert.deepEqual([ops(refused), refused.info.refused], [['blackout'], 422]);
+  assert.match(planOf(e('POST', '/t', { telemetry: true })).excluded, /no API call/);
+});
+
+test('buildPlan: an API test gets its own plan beside browser tests, and a serial group still runs one test at a time', () => {
+  const api = (title, line) => row({ title, line, serialGroup: 'g', serial: true, traffic: { api: true, endpoints: [e('GET', '/tasks')] } });
+  const plan = buildPlan({ rows: [api('t', 1), { ...api('t', 1), repeat: 1 }, api('u', 2), { ...api('u', 2), repeat: 1 }] });
+  assert.deepEqual(plan.tests[KEY].faults.map(f => [f.op, f.api]), [['alone', true], ['blackout', true], ['change-data', true]]);
+  assert.equal(plan.info[KEY].api, true);
+});
+
+const ASSERT = { error: 'Error: expect(received).toBe(expected)', errorKind: 'assertion' }, THROW = { error: "TypeError: Cannot read properties of undefined (reading 'id')", errorKind: 'action' };
+const down = { op: 'blackout', api: true }, data = { op: 'change-data', api: true, endpoint: `GET ${API}/tasks` }, empty = { op: 'empty-list', api: true, endpoint: `GET ${API}/tasks`, path: ['tasks'] }, save = { op: 'fail-write', api: true, endpoint: `POST ${API}/tasks`, persisting: true };
+const red = (f, how = ASSERT) => faultRow(KEY, f, how), green = f => faultRow(KEY, f, { status: 'passed' });
+const graded = (rows, extra = {}) => grade({ excluded: {}, tests: {}, info: { [KEY]: { title: 't', file: 'a.spec.ts', line: 1, project: 'chromium', api: true, expects: ['toBe'], visibilityOnly: false, sleeps: 0, ...extra } } }, { rootDir: '', rows }).results[0];
+
+test('grading an API test', () => {
+  const cases = [
+    [[green(down)], 'decorative', /Stayed green with every API call failing/],
+    [[red(down), red(data), green(empty), red(save)], 'strong', /^Failed when the values in GET \/tasks were wrong\.$/],
+    [[red(down), green(data)], 'no data check', /Checks that its calls succeed, not the values/],
+    [[red(down, THROW), green(data), green(empty)], 'no data check', /nothing checks the values.*wrong and when `tasks` emptied/],
+    [[red(down), green(data), red(empty)], 'weak', /Notices when `tasks` emptied/],
+    [[red(down), green(data), green(save)], 'weak', /its own write failed/],
+    [[red(down), red(data, THROW)], 'unproven', /an error in its own code/],
+    [[red(down), red(save)], 'strong', /Failed when POST \/tasks returned 500/],
+    [[red(down), red(save, THROW)], 'unproven', /hold no value/],
+    [[red(down)], 'unproven', /hold no value/],
+  ];
+  for (const [rows, want, why] of cases) { const r = graded(rows); assert.equal(r.grade, want, r.reason); assert.match(r.reason, why); }
+  assert.match(graded([red(down)], { refused: 404 }).reason, /refuses the call \(404\)/);
+  assert.equal(graded([red(down, THROW)], { refused: 404 }).grade, 'unproven');
+  assert.ok(graded([red(down), red(data), green(empty)]).notes.some(n => /may pass with no data/.test(n)));
+});
+
+test('a run that broke in beforeEach, or whose fault did not take, says nothing about an API test', () => {
+  assert.equal(graded([red(down), faultRow(KEY, data, { ...ASSERT, bodyStarted: false, applied: 0 }), green(empty)]).grade, 'weak');
+  assert.equal(graded([red(down), faultRow(KEY, data, { status: 'passed', applied: 0 })]).grade, 'unproven');
+});
