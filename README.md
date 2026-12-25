@@ -192,7 +192,7 @@ To send runs to a mustfail cloud dashboard, add `npx mustfail upload` after the 
   env: { MUSTFAIL_UPLOAD_KEY: '${{ secrets.MUSTFAIL_UPLOAD_KEY }}' }
 ```
 
-If an upload fails or times out, run `mustfail upload` again: the dashboard stores each run once.
+If an upload times out, it is safe to run `mustfail upload` again: the dashboard stores each run once.
 
 A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on your main branch, and grade only what changed on pull requests.
 
