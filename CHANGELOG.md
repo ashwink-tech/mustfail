@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.53 (broken setups are retried and graded, and no longer pass)
 
 - **A test whose setup broke before it opened a page is retried and graded.** A fault run can break the setup of the tests
   after it: the test it failed skipped its own cleanup. mustfail runs those again, but it only noticed a setup that had
