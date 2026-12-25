@@ -7,7 +7,7 @@ on:
     inputs:
       os: { description: 'Runner', default: windows-latest, type: choice, options: [ubuntu-latest, macos-latest, windows-latest] }
       browser: { description: 'Browser', default: chrome, type: choice, options: [chrome, firefox, webkit] }
-      suite: { description: 'Suite', default: e2e, type: choice, options: [e2e, e2e-paid, e2e-pr, e2e-api, e2e-stop] }
+      suite: { description: 'Suite', default: e2e, type: choice, options: [e2e, e2e-paid, e2e-pr, e2e-api, e2e-setup, e2e-stop] }
       examples: { description: 'Examples for the e2e suite (space-separated; empty for all)', default: '', type: string }
       times: { description: 'How many times to run it', default: '1', type: string }
 

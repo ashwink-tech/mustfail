@@ -173,3 +173,24 @@ test('unproven on data most tests in the run read says it is probably app config
   const plain = run([blackout(), faultRow(KEY, { ...init, sessionWide: undefined }, { error: ASSERT, errorKind: 'assertion' })], { assertionsLinked: false });
   assert.doesNotMatch(plain.reason, /Most tests in this run/);
 });
+
+// Serial tests: each fault run is on its own, and so is `alone`, the run that shows whether a test needs the ones before it.
+const serialRun = (rows, lost) => {
+  const K = 'p › a.spec.ts › uses it';
+  const meta = { title: 'uses it', file: 'a.spec.ts', line: 9, project: 'p', expects: ['toHaveText'], visibilityOnly: false, sleeps: 0, assertionsLinked: true, serial: true, serialGroup: 'g' };
+  const at = (op, status, bodyStarted, extra = {}) => ({ key: K, title: 'uses it', status, error: status === 'passed' ? '' : 'Error: not ready', errorKind: 'action', expects: [], fault: { op, applied: bodyStarted ? 1 : 0, handlerErrors: 0, bodyStarted }, ...extra });
+  return grade({ excluded: {}, tests: {}, info: { [K]: meta, before: { ...meta, title: 'before', line: 5 } } }, { rootDir: '', rows: rows.map(r => at(...r)), ...(lost ? { lost } : {}) }).results.find(r => r.title === 'uses it');
+};
+test('a serial test whose setup broke once does not depend on the others when another run of its own got past it', () => {
+  assert.doesNotMatch(serialRun([['alone', 'failed', false], ['blackout', 'failed', true]]).reason, /depends on them/);
+  assert.match(serialRun([['alone', 'failed', true], ['blackout', 'failed', true]]).reason, /depends on them/);
+  assert.match(serialRun([['alone', 'failed', false], ['blackout', 'failed', false]]).reason, /depends on them/);
+});
+test('a retry just after the test it depends on ran does not show that it stands on its own', () => {
+  const rows = [['alone', 'failed', false], ['blackout', 'failed', true, { retried: true }]];
+  assert.match(serialRun(rows, { cleaned: ['before'] }).reason, /depends on them/);
+  assert.doesNotMatch(serialRun(rows, { cleaned: ['elsewhere'] }).reason, /depends on them/);
+});
+test('lost runs of a serial test name both causes', () => {
+  assert.match(serialRun([['blackout', 'failed', false]]).reason, /left behind did .*, or it needs the tests before it in its serial group\. Fix that/);
+});
