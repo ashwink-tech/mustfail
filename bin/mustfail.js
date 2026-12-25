@@ -18,10 +18,14 @@ const saved = require('../lib/saved');
 const { writeSummary } = require('../lib/summary');
 const { paidFeatures } = require('../lib/paid');
 const { wantsColour, painter } = require('../lib/colour');
-const { OUTAGE_TAG } = require('../lib/shared');
+const { OUTAGE_TAG, printable } = require('../lib/shared');
 const { isLocalUrl, remoteWrites } = require('../lib/target');
 
 const LIB = path.join(__dirname, '..', 'lib');
+const VERSION = require('../package.json').version;
+// The shape of report.json. Goes up when a tool reading it would get something wrong: a field removed, renamed or given
+// another meaning. A field added does not change it.
+const REPORT_VERSION = 1;
 const HELP = `mustfail: find Playwright tests that stay green when the app is broken.
 
 Usage:
@@ -560,7 +564,7 @@ function realPath(p) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.cmd || opts.cmd === 'help') { console.log(HELP); return; }
-  if (opts.cmd === 'version') { console.log(require('../package.json').version); return; }
+  if (opts.cmd === 'version') { console.log(VERSION); return; }
   if (opts.cmd === 'fix') return runFix(opts);
   if (opts.cmd === 'save') return runSave(opts);
   if (opts.cmd === 'upload') return runUpload(opts);
@@ -643,8 +647,8 @@ async function main() {
         // The old report goes: `upload` or `save` after this must not send or keep grades from another run.
         for (const f of Object.values(files)) fs.rmSync(f, { force: true });
         const graded = { counts: {}, results: [] };
-        const meta = { when: stamp(), playwright: playwrightVersion, seconds: Math.round((Date.now() - started) / 1000), root: '.', ...scope };
-        fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
+        const meta = { when: stamp(), mustfail: VERSION, playwright: playwrightVersion, seconds: Math.round((Date.now() - started) / 1000), root: '.', ...scope };
+        fs.writeFileSync(files.report, JSON.stringify({ version: REPORT_VERSION, meta, ...graded }, null, 1));
         writeHtml(files.html, graded, meta);
         await summarize(opts, { meta, ...graded });
         console.log(`No spec file changed since ${against}, nor anything one imports. Nothing to grade.`);
@@ -731,7 +735,7 @@ async function main() {
     const faults = readJson(files.faults);
     if (planned > 0 && (!faults || !faults.rows.some(r => r.fault))) {
       const setup = faults && faults.rows.find(r => (faults.setupProjects || []).includes(r.project) && r.status !== 'passed' && r.status !== 'skipped');
-      if (setup) fail(`The setup test "${setup.title}" (${setup.file}:${setup.line}) failed before the fault runs, so Playwright skipped them all. Nothing was graded.\n  ${setup.error}`);
+      if (setup) fail(`The setup test "${printable(setup.title)}" (${setup.file}:${setup.line}) failed before the fault runs, so Playwright skipped them all. Nothing was graded.\n  ${setup.error}`);
       fail('The fault runs produced no results: Playwright stopped before any of them finished (see its output above). Nothing was graded.');
     }
     // Runs that broke in setup for a reason the fault cannot explain: re-run the likely culprits clean,
@@ -748,7 +752,7 @@ async function main() {
       const again = readJson(retryFiles.faults) || { rows: [] };
       const merged = mergeRetry(faults.rows, again.rows, retry.clean);
       faults.rows = merged.rows;
-      const name = k => { const m = plan.info[k]; return m ? `${m.file}:${m.line} ${m.title}` : k; };
+      const name = k => { const m = plan.info[k]; return m ? `${m.file}:${m.line} ${printable(m.title)}` : k; };
       faults.lost = merged.info && { ...merged.info, suspects: retry.clean.map(name) };
       fs.writeFileSync(files.faults, JSON.stringify(faults, null, 1));
     }
@@ -778,11 +782,11 @@ async function main() {
     for (const r of graded.results) { delete r.ownWriteSurvived; delete r.stoppedAt; delete r.emptyListSurvived; delete r.halveSurvived; }
     const since = compare(previous, graded);
     if (since) graded.since = since;
-    const meta = { when: stamp(), playwright: playwrightVersion,
+    const meta = { when: stamp(), mustfail: VERSION, playwright: playwrightVersion,
       seconds: Math.round((Date.now() - started) / 1000),
       // Suggestion paths are relative to this folder (Playwright's rootDir), itself relative to here.
       root: path.relative(process.cwd(), (faults && faults.rootDir) || process.cwd()) || '.', ...scope };
-    fs.writeFileSync(files.report, JSON.stringify({ meta, ...graded }, null, 1));
+    fs.writeFileSync(files.report, JSON.stringify({ version: REPORT_VERSION, meta, ...graded }, null, 1));
     writeHtml(files.html, graded, meta);
     const paint = painter(wantsColour() && (await paidFeatures(opts)).ok);
     printConsole(graded, paint);

@@ -85,6 +85,18 @@ suggestion applied, and all of its tests come out strong.
 
 Run it again into the same output folder and the new report ends with the tests whose grade changed (stronger, weaker, other). The HTML report shows each one's previous grade.
 
+**When the page itself broke.** If the page threw an error that nothing caught while a test stayed green, the reason says so, and the report shows the error under it:
+
+```
+  shop.spec.ts:4  shop opens
+      Stayed green with every API call failing (1 call failed), while the page threw an uncaught error.
+      page error: TypeError: Cannot read properties of undefined (reading 'name')
+```
+
+It never changes a grade. Errors the page also throws with no fault are left out. The error text can quote response data, so it stays in the report: `mustfail upload` and the GitHub Actions summary leave it out.
+
+`report.json` starts with `version`, the shape of the file. It goes up only when a tool that reads the file would get something wrong.
+
 mustfail hooks in at load time. In your own files, imports of `@playwright/test` (and `playwright/test`) resolve to a thin wrapper that adds the fixtures. Playwright runs from the folder you started mustfail in, as `npx playwright test -c <config>` would. mustfail writes nothing to your repo except the output folder (`.mustfail/` by default). The temporary config that wraps yours lives there, and mustfail removes it at the end.
 
 That config is yours with a few settings changed for the run:
@@ -216,9 +228,9 @@ When tests improve, or a lower grade is intended, run `npx mustfail save` again 
 ## Limits today
 
 - **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
-- **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser context the test creates itself (`browser.newContext()`), or API-only tests. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
+- **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser the test launches itself (`chromium.launch()`), or API-only tests. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
-- **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, Node 20.6+). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
+- **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, or `module.registerHooks` from Node 26 on). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
 - **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`. A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
 - **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
 - **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. Booleans outside lists, or in lists with neither sign, stay as they are.
@@ -230,7 +242,7 @@ When tests improve, or a lower grade is intended, run `npx mustfail save` again 
 - **mustfail repeats only the deciding run.** A test with a race in it can stop at a different step each time: a wait one run, an assertion the next. mustfail runs the deciding run of a strong or write-gated grade twice and counts the weaker result. Two runs catch such a race often, not always, and mustfail runs the deciding run of any other grade once.
 - **Two baseline runs** catch some flaky tests and miss others.
 - **Runtime:** a full run takes about 3 to 4 times your suite's runtime. Use `--changed` or pass extra Playwright args to scope it.
-- **Tested on Playwright 1.50 to 1.65** (1.50, 1.53, 1.56, 1.59, 1.62 and 1.65, every example grade identical) and Node 20, 22 and 24, on Linux, macOS and Windows, with Chrome, Firefox and WebKit (every example grade identical in CI). Also run with Chrome/Chromium against Strapi's admin, settings and content-manager e2e tests.
+- **Tested on Playwright 1.50 to 1.65** (1.50, 1.53, 1.56, 1.59, 1.62 and 1.65, every example grade identical) and Node 20, 22, 24 and 26, on Linux, macOS and Windows, with Chrome, Firefox and WebKit (every example grade identical in CI). Also run with Chrome/Chromium against Strapi's admin, settings and content-manager e2e tests.
 
 ## How this differs from similar tools
 
@@ -251,6 +263,8 @@ node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwawa
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions
 ```
+
+Releases: [docs/releasing.md](https://github.com/ashwink-tech/mustfail/blob/main/docs/releasing.md).
 
 The examples need Google Chrome installed (they use `channel: 'chrome'`). The e2e script generates `examples/tasks-esm` from `examples/tasks`, so edit the tasks app and leave the copy alone. It also generates `examples/cart odd` from `examples/cart`, with the awkward setups that broke mustfail before: spaces in paths, a bare `globalSetup` name, `maxFailures`, an import from `playwright/test` and an output folder outside the project.
 

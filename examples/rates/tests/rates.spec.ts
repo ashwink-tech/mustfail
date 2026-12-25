@@ -23,3 +23,7 @@ test.describe('alerts', { tag: '@survives-outage' }, () => {
     await page.getByRole('button', { name: 'Alert me' }).click();
   });
 });
+test('opens the page with no fallback', async ({ page }) => {
+  await page.goto('/strict');
+  await expect(page.getByRole('heading', { name: "Today's rates" })).toBeVisible();
+});

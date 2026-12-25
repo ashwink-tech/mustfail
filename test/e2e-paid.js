@@ -43,6 +43,7 @@ const TAGGED = {
   'page opens @survives-outage': 'no data check',
   'an alert is queued': 'strong',
   'checks nothing': 'decorative',
+  'opens the page with no fallback': 'decorative',
 };
 const UNTAGGED = Object.fromEntries(Object.keys(TAGGED).map(k => [k, 'decorative']));
 
@@ -67,6 +68,11 @@ async function main() {
     assert.deepEqual(r.grades, TAGGED, r.out);
     assert.match(r.out, /4 tests tagged @survives-outage: not run with every API call failing/);
     assert.ok(!r.out.includes('\u001b[3'), 'no colour in a pipe');
+    // The page broke in the outage and the test saw nothing: the reason says so, the error stands beside it.
+    const strict = r.results.find(x => x.title === 'opens the page with no fallback');
+    assert.match(strict.reason, /, while the page threw an uncaught error\.$/);
+    assert.ok(strict.pageError && !strict.reason.includes(strict.pageError), JSON.stringify(strict));
+    assert.ok(!r.results.some(x => x !== strict && x.pageError), 'the page with a fallback throws nothing');
     const alert = r.results.find(x => x.title === 'an alert is queued');
     assert.ok(alert.notes.some(n => /Stayed green when POST \/api\/alerts returned 500, which its tag allows/.test(n)), JSON.stringify(alert));
   }), step('after a trial the tag is not used, and the reason is shown', async () => {
