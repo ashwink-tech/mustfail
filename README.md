@@ -225,13 +225,39 @@ A test already decorative stays allowed; a strong test that drops to weak fails 
 
 When tests improve, or a lower grade is intended, run `npx mustfail save` again and commit the file; it prints every grade it lowers. After a `--changed` run it updates only the tests that ran. A test the run couldn't judge (it failed or wavered with no fault, or was skipped) keeps the grade it had. Grades saved from a run with `--experimental` compare only with runs that use it too, since those faults can raise a grade. The file holds test names and grades, never response data.
 
+## API tests (experimental)
+
+```
+npx mustfail run --experimental api-tests
+```
+
+This grades tests that call your API with Playwright's `request` and open no browser. Without it they come out not measurable.
+
+mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing.
+
+| Your test | Grade |
+| --- | --- |
+| checks a value that came back | strong |
+| checks only the status code of a call that returns data | no data check |
+| loops over the rows, checking only that each has a title | no data check: it also passes with wrong titles and with no rows |
+| expects a 401, 404 or 422 and checks for it | strong |
+| stays green when its own write fails | weak |
+
+What it leaves alone:
+
+- **Calls outside the test's body.** What `beforeEach`, fixtures and `afterEach` do stays real.
+- **Ids a later call uses, and every id a write returns**, so cleanup never deletes by a wrong id. Links, tokens, dates and page counts stay too.
+- **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
+
+A test that reads a record, changes one field and sends the whole record back will send the wrong values. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
+
 ## Limits today
 
 - **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
 - **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser the test launches itself (`chromium.launch()`), or API-only tests. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
 - **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, or `module.registerHooks` from Node 26 on). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
-- **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`. A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
+- **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`, unless you turn on [`--experimental api-tests`](#api-tests-experimental). A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
 - **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
 - **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. Booleans outside lists, or in lists with neither sign, stay as they are.
 - **mustfail reads the first five rows of a list** for matching. A row your test creates far down a long list won't link to its assertion.
@@ -259,6 +285,7 @@ When tests improve, or a lower grade is intended, run `npx mustfail save` again 
 npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/
 node test/e2e-paid.js      # the @survives-outage tag with and without a plan, on examples/rates
+node test/e2e-api.js       # API tests with --experimental api-tests, on examples/api
 node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions

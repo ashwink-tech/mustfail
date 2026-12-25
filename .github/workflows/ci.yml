@@ -64,6 +64,8 @@ jobs:
       - run: node test/e2e-pr.js --esm
       # The @survives-outage tag, with and without a mustfail cloud plan (a stand-in server).
       - run: node test/e2e-paid.js
+      # API tests, which open no browser (--experimental api-tests).
+      - run: node test/e2e-api.js
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
