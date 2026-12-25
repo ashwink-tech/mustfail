@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { suspects, retryPlan, mergeRetry } = require('../../lib/lost');
+const { addUnstarted, suspects, retryPlan, mergeRetry } = require('../../lib/lost');
 const { isLost } = require('../../lib/runs');
 
 let t = 0;
@@ -67,4 +67,46 @@ test('a recovered retry replaces its lost run; one lost again stays lost', () =>
 
 test('a run whose body start is unknown (body tracking off) is never lost', () => {
   assert.equal(isLost(run('a', 'failed', { ...lostFault(), bodyStarted: undefined })), false);
+});
+
+// A beforeAll hook that fails: Playwright fails the first test and skips the others, and mustfail's fixtures never start.
+const row = (key, file, status, repeat, error = '') => ({ key, title: key, project: '', file, status, repeat, started: ++t, error });
+const planned = (...ops) => ({ faults: ops.map(op => op && { op, endpoint: 'GET http://app.test/x' }) });
+
+test('a failed beforeAll hook: the test it failed and the ones it kept from running are lost, with the fault they were to have', () => {
+  const plan = { tests: { one: planned('blackout', 'empty-list'), two: planned('blackout', 'change-value') } };
+  const rows = addUnstarted(plan, [
+    row('one', 'a.spec.ts', 'failed', 0, 'Error: hook'), row('two', 'a.spec.ts', 'skipped', 0),
+    { ...row('one', 'a.spec.ts', 'failed', 1, 'Error: real'), fault: { op: 'empty-list', applied: 1, handlerErrors: 0, bodyStarted: true } },
+    row('two', 'a.spec.ts', 'skipped', 1)]);
+  assert.deepEqual(rows.map(isLost), [true, true, false, false]);
+  assert.deepEqual(rows.slice(0, 2).map(r => [r.fault.op, r.fault.notRun, r.error]), [['blackout', undefined, 'Error: hook'], ['blackout', true, 'Error: hook']]);
+  assert.equal(rows[3].fault, undefined, 'skipped for another reason: no hook failed in that run');
+  const retry = retryPlan({ tests: plan.tests, info: {} }, rows);
+  assert.deepEqual(retry.plan.tests.two.faults, [null, { op: 'blackout', endpoint: 'GET http://app.test/x', retryOf: 1 }]);
+});
+
+test('addUnstarted leaves alone: other files, runs with nothing planned, a serial test on its own, setup projects', () => {
+  const plan = { setupProjects: ['login'], tests: { a: planned('blackout'), b: planned('blackout'), c: planned(null), d: planned('alone') } };
+  const rows = [row('a', 'a.spec.ts', 'failed', 0, 'Error: hook'), row('b', 'b.spec.ts', 'skipped', 0), row('c', 'a.spec.ts', 'skipped', 0), row('d', 'a.spec.ts', 'skipped', 0)];
+  assert.deepEqual(addUnstarted(plan, rows).map(r => !!r.fault), [true, false, false, false]);
+  const signIn = [{ ...row('login', 'a.spec.ts', 'failed', 0, 'Error: no'), project: 'login' }, { ...row('a', 'a.spec.ts', 'skipped', 0), project: '' }];
+  assert.equal(addUnstarted(plan, signIn), signIn);
+});
+
+test('the test that failed before a hook broke is a suspect', () => {
+  const plan = { tests: { x: planned('blackout'), y: planned('blackout') } };
+  const rows = addUnstarted(plan, [run('leaker', 'failed', realFault()), row('x', 'a.spec.ts', 'failed', 0, 'Error: hook'), row('y', 'a.spec.ts', 'skipped', 0)]);
+  assert.deepEqual(suspects(rows), ['leaker']);
+});
+
+test('retries in a serial group get runs of their own, in the order of the group', () => {
+  const info = { second: { serialGroup: 'g', line: 9 }, first: { serialGroup: 'g', line: 5 }, other: { line: 1 } };
+  const rows = [run('second', 'failed', lostFault('blackout')), run('first', 'failed', lostFault('blackout')), run('first', 'failed', lostFault('empty-list')), run('other', 'failed', lostFault('blackout'))];
+  const { plan } = retryPlan({ tests: {}, info }, rows);
+  const at = key => plan.tests[key].faults.map(f => (f ? f.retryOf : null));
+  assert.deepEqual(at('first'), [null, 1, 2]);
+  assert.deepEqual(at('second'), [null, null, null, 0]);
+  assert.deepEqual(at('other'), [null, 3]);
+  assert.equal(plan.maxFaults, 4);
 });

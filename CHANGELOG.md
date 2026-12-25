@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A test whose setup broke before it opened a page is retried and graded.** A fault run can break the setup of the tests
+  after it: the test it failed skipped its own cleanup. mustfail runs those again, but it only noticed a setup that had
+  opened a page. One that broke earlier in `beforeEach`, or in `beforeAll` (with every test the hook covers), came out
+  "The fault run did not reach this test", or in a serial group with a reason that was wrong.
+- In a serial group the retries of one test no longer make Playwright skip the retries of the next.
+- A serial test whose setup broke once is no longer said to depend on the tests before it when another run of its own got
+  past that setup.
+- **When every fault run breaks in setup, also on the retry, the run stops with exit code 2** and shows the error. Where
+  the setup had opened a page it ended with exit code 0 and every test "not measurable", so CI passed.
+
 ## 0.1.0-alpha.52 (API tests as an experiment, page errors in the report)
 
 - **`--experimental api-tests` grades tests that call an API with `request` and open no browser.** They came out not
