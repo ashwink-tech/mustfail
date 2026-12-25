@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
-const { fixInputs, suggest, _internal: { shownForm, rewriteLine, urlStem } } = require('../../lib/suggest');
+const { suggest, _internal: { rewriteLine, urlStem } } = require('../../lib/suggest');
+const { fixInputs, _internal: { shownForm, candidateLeaves, randomToken } } = require('../../lib/evidence');
 const { endpoint } = require('./helpers');
 
 const cart = () => endpoint('GET', '/api/cart', { body: { items: [{ name: 'Beans', qty: 2 }, { name: 'Filter', qty: 1 }], total: 42 } });
@@ -153,7 +154,7 @@ test('suggest: at most two per test', () => {
 });
 
 // ---- page objects, save responses, form fields, write-gated stops ----
-const { _internal: { pageExpr, stopFix, matchRequest, candidateLeaves } } = require('../../lib/suggest');
+const { _internal: { pageExpr, stopFix, matchRequest } } = require('../../lib/suggest');
 const tmpSuite = files => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-suite-'));
   for (const [f, src] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), src); }
@@ -495,7 +496,6 @@ test('suggest: a varying value is checked through the test variable, or not sugg
 });
 
 test('candidateLeaves: licence, roles, types, versions and static .json are config; a value the test made there still counts', () => {
-  const { _internal: { candidateLeaves } } = require('../../lib/suggest');
   const eps = [
     endpoint('GET', '/rest/license', { body: { data: { license: { planName: 'Enterprise' } } } }),
     endpoint('GET', '/rest/roles', { body: { data: { credential: [{ roleType: 'credential', displayName: 'Credential Owner' }, { displayName: 'Auditor role 42' }] } }, late: ['Auditor role 42'] }),
@@ -528,7 +528,6 @@ test('stopFix: a Playwright call that threw because the page closed is not a hel
 });
 
 test('randomToken: generated ids, not words, codes or camelCase names', () => {
-  const { _internal: { randomToken } } = require('../../lib/suggest');
   for (const v of ['My awesome Notion account 1CNIcaZgPDGl2XVfos9Zg', 'node-credentials-select-item-FlzRv7roHerTNDDV', 'qBV0y5XmO4wIu9P4'])
     assert.equal(randomToken(v), true, v);
   for (const v of ['userProfileSection2', 'INV2024001', 'Weekly report', 'Updated-1796486857024', 'getUserData2'])

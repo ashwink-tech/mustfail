@@ -281,6 +281,8 @@ A test that reads a record, changes one field and sends the whole record back wi
 
 ## Development
 
+How it is built and why: [docs/architecture.md](https://github.com/ashwink-tech/mustfail/blob/main/docs/architecture.md).
+
 ```
 npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/

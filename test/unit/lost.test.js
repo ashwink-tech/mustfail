@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { isLost, suspects, retryPlan, mergeRetry } = require('../../lib/lost');
+const { suspects, retryPlan, mergeRetry } = require('../../lib/lost');
+const { isLost } = require('../../lib/runs');
 
 let t = 0;
 const run = (key, status, fault, extra = {}) => ({ key, title: key, status, started: ++t, error: status === 'passed' ? '' : 'Error: boom', fault, ...extra });
