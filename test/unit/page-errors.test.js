@@ -5,6 +5,7 @@ const { printable, pageErrorLine } = require('../../lib/shared');
 const { buildPlan } = require('../../lib/plan');
 const { grade } = require('../../lib/grade');
 const { _internal: { trim } } = require('../../lib/upload');
+const { settlePages, _internal: { contexts } } = require('../../lib/fixture');
 const { endpoint, row, faultRow } = require('./helpers');
 
 const LIST = 'GET http://app.test/api/tasks', KEY = 'chromium › a.spec.ts › t';
@@ -62,4 +63,16 @@ test('the plan keeps what the page threw in either baseline run', () => {
   const plan = buildPlan({ rows: [at, { ...at, repeat: 1, traffic: { ...at.traffic, pageErrors: ['Widget 7 failed'] } }] }, { maxTargeted: 3 });
   assert.deepEqual(plan.info[KEY].pageErrors, ['Widget 7 failed']);
   assert.equal(buildPlan({ rows: [at, { ...at, repeat: 1 }] }, { maxTargeted: 3 }).info[KEY].pageErrors, undefined);
+});
+
+test('the end of a test waits for what each open page already threw, and never for a page that cannot answer', async () => {
+  const asked = [], info = {};
+  const page = (name, answer, closed = false) => ({ isClosed: () => closed, evaluate: () => { asked.push(name); return answer; } });
+  contexts.set(info, [{ pages: () => [page('one', Promise.resolve()), page('closed', null, true)] }, { pages: () => [page('gone', Promise.reject(new Error('page closed')))] }]);
+  await settlePages(info);
+  assert.deepEqual(asked, ['one', 'gone']);
+  contexts.set(info, [{ pages: () => [page('dialog', new Promise(() => {}))] }]);
+  const t0 = Date.now(); await settlePages(info);
+  assert.ok(Date.now() - t0 < 2000);
+  await settlePages({}); // an API-only test has no pages
 });
