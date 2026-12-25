@@ -254,6 +254,8 @@ A test that reads a record, changes one field and sends the whole record back wi
 
 ## Limits today
 
+- **A page that deletes by a number mustfail cannot tell is a name can delete the wrong record.** Fault runs change numbers a test checks. Ids stay as they are, and a field called `number`, `code`, `reference` or `orderNo` gets a number no record has. A row the page deletes by a field called `position`, say, can still be another one. One more reason to use a disposable environment.
+
 - **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
 - **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser the test launches itself (`chromium.launch()`), or, unless you turn on [`--experimental api-tests`](#api-tests-experimental), tests that only call an API. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".

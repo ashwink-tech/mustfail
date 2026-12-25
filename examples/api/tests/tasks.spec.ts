@@ -108,6 +108,16 @@ test.describe('invoices', () => {
     expect(invoice.customer).toBe('Ravi');
   });
 });
+// The page deletes by the number it was given, also after the check of a wrong number failed.
+test('an invoice on the page has its number', async ({ page, request }) => {
+  const customer = `Customer ${Date.now()}-${Math.random().toString(36).slice(2)}`; // fault runs can leave their row behind
+  const { number } = await (await request.post('/api/invoices', { data: { customer } })).json();
+  await page.goto('/invoices');
+  const row = page.getByRole('listitem').filter({ hasText: customer });
+  await expect.soft(row.locator('b')).toHaveText(String(number));
+  await row.getByRole('button').click({ timeout: 3000 });
+  await expect(row).toHaveCount(0);
+});
 test('a browser test that sets up through the API', async ({ page, request, made }, testInfo) => {
   // A name of its own: mustfail runs the test several times at once, and two rows with one name would match the locator.
   const title = `Seen on the page, run ${testInfo.repeatEachIndex}`;
