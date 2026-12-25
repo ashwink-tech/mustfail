@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.54 (API tests: cleanup never deletes another record)
 
 - **`--experimental api-tests` could make a test's cleanup delete another record.** mustfail knew an id by names like
   `orderId` and `order_id`, not `orderid` or `orderID`, and changed those by 7 like any number. A test that deletes by
