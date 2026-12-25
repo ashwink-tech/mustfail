@@ -101,3 +101,8 @@ test('a persisted GraphQL query named like a verb is a read: only a whole first 
   for (const n of ['SettingsPage', 'settings', 'AddressList', 'Markets', 'ImportantItems', 'CancelledOrders', 'getTasks']) assert.equal(write(n), false, n);
   for (const n of ['CreateTask', 'addItem', 'DELETE_TASK', 'setTheme', 'resetPassword', 'publish']) assert.equal(write(n), true, n);
 });
+
+test('shapeOf skips an id however it is written, and keeps words that only end in "id"', () => {
+  const keys = json => shapeOf(json).leaves.map(l => l.path[0]);
+  assert.deepEqual(keys({ bookingid: 1, userID: 2, order_id: 3, ownerId: 4, amountpaid: 5, isvalid: true, grid: 'A' }), ['amountpaid', 'isvalid', 'grid']);
+});

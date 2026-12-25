@@ -50,3 +50,10 @@ test('a list or value that is the whole response is described by its call, not a
   assert.match(reason({ op: 'change-rows' }), /the text fields in every row of GET \/api\/tasks changed/);
   assert.match(reason({ op: 'flip-booleans' }), /the true\/false fields in every row of GET \/api\/tasks flipped/);
 });
+
+test('a number changed in every row is never the right one of another row', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ number: 1001 + i }));
+  const { json, changed } = transform(rows.map(x => ({ ...x })), { op: 'change-value', path: ['*', 'number'] });
+  assert.equal(changed, 12);
+  assert.ok(json.every(x => !rows.some(y => y.number === x.number)));
+});

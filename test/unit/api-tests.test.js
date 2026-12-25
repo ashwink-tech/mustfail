@@ -25,7 +25,8 @@ test('changeData: texts, numbers and booleans go wrong; links, dates, tokens, pa
 
 test('changeData with ids: an id becomes one nobody has, never a neighbour\'s', () => {
   const { json } = changeData({ id: 7, uuid: '123e4567-e89b-12d3-a456-426614174000' }, { ids: true });
-  assert.ok(json.id < 0); assert.match(json.uuid, /^mustfail-/);
+  assert.equal(json.id, 1_000_000_014); assert.match(json.uuid, /^[0-9a-f-]{36}$/); assert.notEqual(json.uuid, '123e4567-e89b-12d3-a456-426614174000');
+  assert.ok(changeData({ id: 9e15 }, { ids: true }).json.id < 0, 'too large to add to');
 });
 
 test('changeData: a list or a single value as the whole response', () => {
@@ -131,6 +132,7 @@ test('buildPlan: an API test gets its own plan beside browser tests, and a seria
 
 const ASSERT = { error: 'Error: expect(received).toBe(expected)', errorKind: 'assertion' }, THROW = { error: "TypeError: Cannot read properties of undefined (reading 'id')", errorKind: 'action' };
 const down = { op: 'blackout', api: true }, data = { op: 'change-data', api: true, endpoint: `GET ${API}/tasks` }, empty = { op: 'empty-list', api: true, endpoint: `GET ${API}/tasks`, path: ['tasks'] }, save = { op: 'fail-write', api: true, endpoint: `POST ${API}/tasks`, persisting: true };
+const kept = { op: 'skip-delete', api: true, endpoint: `DELETE ${API}/tasks/:id`, answer: { status: 204, statusText: 'No Content', type: '', body: '' } };
 const red = (f, how = ASSERT) => faultRow(KEY, f, how), green = f => faultRow(KEY, f, { status: 'passed' });
 const graded = (rows, extra = {}) => grade({ excluded: {}, tests: {}, info: { [KEY]: { title: 't', file: 'a.spec.ts', line: 1, project: 'chromium', api: true, expects: ['toBe'], visibilityOnly: false, sleeps: 0, ...extra } } }, { rootDir: '', rows }).results[0];
 
@@ -144,6 +146,8 @@ test('grading an API test', () => {
     [[red(down), green(data), green(save)], 'weak', /its own write failed/],
     [[red(down), red(data, THROW)], 'unproven', /an error in its own code/],
     [[red(down), red(save)], 'strong', /Failed when POST \/tasks returned 500/],
+    [[red(down), green(data), red(kept)], 'strong', /^Failed when DELETE \/tasks\/:id answered as usual but deleted nothing\.$/],
+    [[red(down), green(data), green(kept)], 'weak', /does not check that it is gone/],
     [[red(down), red(save, THROW)], 'unproven', /hold no value/],
     [[red(down)], 'unproven', /hold no value/],
   ];
@@ -156,4 +160,77 @@ test('grading an API test', () => {
 test('a run that broke in beforeEach, or whose fault did not take, says nothing about an API test', () => {
   assert.equal(graded([red(down), faultRow(KEY, data, { ...ASSERT, bodyStarted: false, applied: 0 }), green(empty)]).grade, 'weak');
   assert.equal(graded([red(down), faultRow(KEY, data, { status: 'passed', applied: 0 })]).grade, 'unproven');
+});
+
+// Found by running public suites for restful-booker, whose records are named by `bookingid`.
+test('changeData: an id is an id however it is written', () => {
+  for (const k of ['bookingid', 'bookingId', 'bookingID', 'booking_id', 'BOOKING_ID', 'userids', 'uid']) assert.equal(changeData({ [k]: 12 }).json[k], 12, k);
+  for (const k of ['depositpaid', 'amountPaid', 'isValid', 'grid', 'bid', 'currentBid']) assert.notEqual(changeData({ [k]: 12 }).json[k], 12, k);
+  assert.equal(changeData({ hasuid: true }).json.hasuid, false, 'true and false are never ids');
+});
+
+test('changeData: no wrong number is a right one of another row', () => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({ position: i + 1 }));
+  const right = new Set(rows.map(x => x.position));
+  assert.ok(changeData(rows).json.every(x => !right.has(x.position)));
+});
+
+test('a value a later call puts in its URL is kept, whatever it is called', async () => {
+  const rec = apiRecorder(always);
+  await rec.handle(call('POST', '/orders'), async () => answer({ number: 1007, total: 40 }, { url: `${API}/orders`, status: 201 }));
+  await rec.handle(call('DELETE', '/orders/1007'), async () => answer('', { status: 204, url: `${API}/orders/1007` }));
+  const { faults } = planApiTest([{ traffic: { endpoints: rec.endpoints() } }]);
+  const change = faults.find(f => f.op === 'change-data');
+  assert.deepEqual(change.keep, ['number']);
+  const out = await apiFaulter(change, always).handle(call('POST', '/orders'), async () => answer({ number: 1007, total: 40 }, { status: 201 }));
+  assert.deepEqual(await out.json(), { number: 1007, total: 47 });
+});
+
+test('a field is not kept for sharing a number with an id in the URL', async () => {
+  const rec = apiRecorder(always);
+  await rec.handle(call('POST', '/tasks'), async () => answer({ id: 5, total: 5 }));
+  await rec.handle(call('DELETE', '/tasks/5'), async () => answer('', { status: 204 }));
+  assert.deepEqual(rec.endpoints()[0].keep, []);
+});
+
+test('a test that deletes a record and reads it again: the delete is answered as before, and nothing is deleted', async () => {
+  const rec = apiRecorder(always);
+  const gone = { ...answer('Created', { status: 201, url: `${API}/tasks/5`, type: 'text/plain' }), statusText: () => 'Created' };
+  await rec.handle(call('DELETE', '/tasks/5'), async () => gone);
+  await rec.handle(call('GET', '/tasks/5'), async () => answer('Not Found', { status: 404, url: `${API}/tasks/5`, type: 'text/plain' }));
+  const fault = planApiTest([{ traffic: { endpoints: rec.endpoints() } }]).faults.find(f => f.op === 'skip-delete');
+  let sent = 0;
+  const out = await apiFaulter(fault, always).handle(call('DELETE', '/tasks/5'), async () => { sent++; return gone; });
+  assert.deepEqual([sent, out.status(), out.statusText(), out.headers(), await out.text()], [0, 201, 'Created', { 'content-type': 'text/plain' }, 'Created']);
+});
+
+test('no fake delete without a second look at the record', async () => {
+  const rec = apiRecorder(always);
+  await rec.handle(call('DELETE', '/tasks/5'), async () => ({ ...answer('', { status: 204 }), statusText: () => 'No Content' }));
+  await rec.handle(call('GET', '/tasks/6'), async () => answer('', { status: 404 }));
+  assert.ok(!planApiTest([{ traffic: { endpoints: rec.endpoints() } }]).faults.some(f => f.op === 'skip-delete'));
+});
+
+test('the simulated outage is not sent as JSON, and can still be read as JSON', async () => {
+  const down = await apiFaulter({ op: 'blackout' }, always).handle(call('GET', '/x'), async () => assert.fail('sent'));
+  assert.equal(down.headers()['content-type'], 'text/plain'); assert.ok((await down.json()).error);
+});
+
+test('an id counts as used in the response the test got it from, not in a list that shows it again', async () => {
+  let body = true;
+  const run = async (inBody, ...calls) => {
+    const rec = apiRecorder({ active: () => body });
+    body = inBody; await rec.handle(call('POST', '/tasks'), async () => answer({ id: 41 }, { status: 201 }));
+    body = true; await rec.handle(call('GET', '/tasks'), async () => answer([{ id: 40 }, { id: 41 }]));
+    body = false; for (const path of calls) await rec.handle(call('DELETE', path), async () => answer('', { status: 204 }));
+    return Object.fromEntries(rec.endpoints().map(e => [e.method, !!e.idsUsed]));
+  };
+  assert.deepEqual(await run(false, '/tasks/41'), { GET: false }, 'a fixture made the record');
+  assert.deepEqual(await run(true, '/tasks/41'), { POST: true, GET: false });
+  assert.deepEqual(await run(false, '/tasks/40'), { GET: true }, 'only the list knows that one');
+});
+
+test('an id is used in a URL when it is a whole part of the path', async () => {
+  const used = async path => { const rec = apiRecorder(always); await rec.handle(call('GET', '/tasks'), async () => answer([{ id: 1 }, { slug: 'a b/c' }])); await rec.handle(call('DELETE', path), async () => answer('', { status: 204 })); return !!rec.endpoints()[0].idsUsed; };
+  assert.deepEqual([await used('/tasks/12'), await used('/tasks/1'), await used('/tasks/a%20b%2Fc'), await used('/tasks/1/notes')], [false, true, true, true]);
 });

@@ -67,6 +67,26 @@ test.describe('with a task of its own', () => {
     expect((await request.delete(`/api/tasks/${id}`)).status()).toBe(204);
   });
 });
+// An id called `orderid`: changed like any other number, it would be another order's, and cleanup would delete that one.
+test.describe('orders', () => {
+  let orderid: number | undefined;
+  test.afterEach(async ({ request }) => { if (orderid) await request.delete(`/api/orders/${orderid}`); orderid = undefined; });
+  test('creates an order', async ({ request }) => {
+    const order = await (await request.post('/api/orders', { data: { customer: 'Asha' } })).json();
+    orderid = order.orderid;
+    expect(order.customer).toBe('Asha');
+  });
+  test('lists the order it made', async ({ request }) => {
+    orderid = (await (await request.post('/api/orders', { data: { customer: 'Ravi' } })).json()).orderid;
+    const all = await (await request.get('/api/orders')).json();
+    expect(all.map((o: { orderid: number }) => o.orderid)).toContain(orderid);
+  });
+  test('a deleted order is gone', async ({ request }) => {
+    const order = await (await request.post('/api/orders', { data: { customer: 'Mira' } })).json();
+    expect((await request.delete(`/api/orders/${order.orderid}`)).status()).toBe(204);
+    expect((await request.get(`/api/orders/${order.orderid}`)).status()).toBe(404);
+  });
+});
 test('a browser test that sets up through the API', async ({ page, request, made }, testInfo) => {
   // A name of its own: mustfail runs the test several times at once, and two rows with one name would match the locator.
   const title = `Seen on the page, run ${testInfo.repeatEachIndex}`;

@@ -21,6 +21,9 @@ const WANT = {
   'marks a task done, and never looks': 'weak',
   'a task needs a title': 'strong',
   'deletes it': 'strong',
+  'creates an order': 'strong',
+  'lists the order it made': 'strong',
+  'a deleted order is gone': 'strong',
   [PAGE]: 'strong',
 };
 
@@ -43,13 +46,16 @@ async function main() {
   assert.deepEqual(on.grades, WANT, JSON.stringify(on.results.map(x => [x.title, x.grade, x.reason]), null, 1));
   assert.match(on.reason('every task has a title'), /stayed green when the values in GET \/api\/tasks were wrong and when `tasks` emptied/);
   assert.match(on.reason('a task needs a title'), /refuses the call \(422\)/);
+  assert.match(on.reason('lists the order it made'), /the values in GET \/api\/orders were wrong/);
+  assert.match(on.reason('a deleted order is gone'), /DELETE \/api\/orders\/:id answered as usual but deleted nothing/);
   assert.match(on.reason(PAGE), /`tasks\[\*\]\.title` changed/, 'a browser test is graded on its page');
   assert.ok(on.results.every(x => x.title === PAGE || !x.suggestions), 'no browser code suggested for an API test');
-  const { titles, strays } = await (await fetch(`${URL_}/api/stats`)).json();
+  const { titles, strays, firstOrders } = await (await fetch(`${URL_}/api/stats`)).json();
   assert.equal(strays, 0, 'a cleanup was given a wrong id');
+  assert.equal(firstOrders, 20, 'an order that no test made was deleted');
   assert.deepEqual(titles.slice(0, 2), ['Buy milk', 'Pay rent'], 'the tasks that were there still are');
   assert.ok(!titles.some(t => /^mustfail-/.test(t)), 'no wrong value was saved');
-  console.log(`ok   api-tests: 11 tests match, cleanup untouched (${Math.round((Date.now() - t0) / 1000)}s)`);
+  console.log(`ok   api-tests: ${on.results.length} tests match, cleanup untouched (${Math.round((Date.now() - t0) / 1000)}s)`);
 
   const off = run('off');
   assert.deepEqual(off.grades, Object.fromEntries(Object.keys(WANT).map(t => [t, t === PAGE ? 'strong' : 'not measurable'])));
