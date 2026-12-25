@@ -83,6 +83,12 @@ test('apiRecorder: a response it cannot read never fails the test', async () => 
   await assert.rejects(rec.handle(call('GET', '/x'), async () => { throw new Error('refused'); }), /refused/, 'the test still sees its own error');
 });
 
+test('apiRecorder: a % in a URL that starts no escape goes out as the test wrote it', async () => {
+  const rec = apiRecorder(always), res = answer({});
+  await rec.handle(call('GET', '/tasks'), async () => answer([{ id: 5 }]));
+  assert.equal(await rec.handle(call('GET', '/search?q=100%'), async () => res), res);
+});
+
 test('apiFaulter: outage and failed write never reach the server; wrong data does, and keeps the rest of the response', async () => {
   let sent = 0; const send = async () => { sent++; return answer({ title: 'Milk' }); };
   const down = await apiFaulter({ op: 'blackout' }, always).handle(call('POST', '/tasks'), send);

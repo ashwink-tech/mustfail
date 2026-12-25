@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `--experimental api-tests`: a test that calls a URL with a `%` that starts no escape (`/search?q=100%`), after a call that
+  answered with an id, failed in the baseline with "URI malformed", and so came out not measurable. It is graded now.
+
 ## 0.1.0-alpha.53 (broken setups are retried and graded, and no longer pass)
 
 - **A test whose setup broke before it opened a page is retried and graded.** A fault run can break the setup of the tests
