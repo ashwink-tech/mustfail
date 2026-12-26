@@ -9,6 +9,10 @@
   its query or body. Browser tests no longer change such ids either. Found by running public API suites.
 - `--experimental api-tests`: a wrong order number, code or reference is one nobody has. A cleanup in `afterAll`, which
   mustfail cannot see in the baseline, deleted by it.
+- **In a browser test, a page could delete or open another record.** To check that a test notices a wrong value, mustfail
+  changed every equal value in its row, the id too when it was the same number (`{ id: 21, points: 21 }`), and it changed
+  an order number by 7. When the test, or its `afterEach`, then clicked Delete, the page could delete record 28. Ids stay
+  as they are now, and a wrong order number, code or reference is one no record has. Every earlier version has this.
 - `--experimental api-tests`: a test that deletes a record, reads it again and checks that it is gone is graded by a run
   in which the delete answers as usual but deletes nothing. Such tests came out "no data check" or "strong", depending
   on what else they called.

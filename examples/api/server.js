@@ -7,8 +7,14 @@ const orders = Array.from({ length: 20 }, (_, i) => ({ orderid: i + 1, customer:
 let nextOrder = 21;
 // Invoices have a number and no id. Numbers 21 to 27 are free, so a new number + 7 is somebody else's.
 const invoices = new Set(Array.from({ length: 90 }, (_, i) => i + 1).filter(n => n <= 20 || n >= 28));
-const firstInvoices = [...invoices];
+const firstInvoices = [...invoices], customers = new Map();
 let strays = 0; // deletes by a wrong id: what a test's cleanup would do if a fault changed the id of the task it made
+
+// The newest first, each with a button that deletes it by its number.
+const INVOICES = `<h1>Invoices</h1><ul></ul><script>fetch("/api/invoices").then(r=>r.json()).then(rows=>{for(const row of rows){
+  const li=document.createElement("li"),number=document.createElement("b"),button=document.createElement("button");
+  number.textContent=row.number;button.textContent="Delete";button.onclick=()=>fetch("/api/invoices?number="+row.number,{method:"DELETE"}).then(()=>li.remove());
+  li.append(row.customer+" ",number,button);document.querySelector("ul").append(li)}})</script>`;
 
 http.createServer((req, res) => {
   const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body === undefined ? undefined : JSON.stringify(body)); };
@@ -43,12 +49,15 @@ http.createServer((req, res) => {
       if (req.method === 'DELETE') { orders.splice(i, 1); return send(204); }
       return send(200, orders[i]);
     }
+    if (pathname === '/api/invoices' && req.method === 'GET') return send(200, [...invoices].reverse().map(number => ({ number, customer: customers.get(number) || 'Somebody else' })));
     if (pathname === '/api/invoices' && req.method === 'POST') {
       let number = 1; while (invoices.has(number)) number++;
-      invoices.add(number);
-      return send(201, { number, customer: JSON.parse(text).customer });
+      const { customer } = JSON.parse(text);
+      invoices.add(number); customers.set(number, customer);
+      return send(201, { number, customer });
     }
     if (pathname === '/api/invoices' && req.method === 'DELETE') return send(invoices.delete(Number(new URL(req.url, 'http://localhost').searchParams.get('number'))) ? 204 : 404);
+    if (pathname === '/invoices') { res.setHeader('content-type', 'text/html'); return res.end(INVOICES); }
     if (pathname === '/') { res.setHeader('content-type', 'text/html'); return res.end('<h1>Tasks</h1><ul></ul><script>fetch("/api/tasks").then(r=>r.json()).then(d=>{document.querySelector("ul").innerHTML=d.tasks.map(t=>"<li>"+t.title+"</li>").join("")})</script>'); }
     send(404, { error: 'not found' });
   });

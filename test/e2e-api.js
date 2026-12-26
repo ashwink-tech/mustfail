@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, '..'), BIN = path.join(ROOT, 'bin', 'mustfa
 const DIR = process.env.MUSTFAIL_E2E_DIR || path.join(ROOT, 'examples', 'api'), URL_ = 'http://localhost:4129';
 const nm = path.join(DIR, 'node_modules'); // examples/cart's, unless it has its own
 if (!fs.existsSync(nm)) fs.symlinkSync(path.join(ROOT, 'examples', 'cart', 'node_modules'), nm, 'junction');
-const PAGE = 'a browser test that sets up through the API';
+const PAGE = 'a browser test that sets up through the API', INVOICE = 'an invoice on the page has its number', PAGES = [PAGE, INVOICE];
 const WANT = {
   'lists the tasks': 'strong',
   'the list answers 200': 'no data check',
@@ -27,6 +27,7 @@ const WANT = {
   'creates an invoice': 'strong',
   'creates an invoice that afterAll deletes': 'strong',
   [PAGE]: 'strong',
+  [INVOICE]: 'strong',
 };
 
 function run(name, args = []) {
@@ -50,8 +51,9 @@ async function main() {
   assert.match(on.reason('a task needs a title'), /refuses the call \(422\)/);
   assert.match(on.reason('lists the order it made'), /the values in GET \/api\/orders were wrong/);
   assert.match(on.reason('a deleted order is gone'), /DELETE \/api\/orders\/:id answered as usual but deleted nothing/);
+  assert.match(on.reason(INVOICE), /`\[\*\]\.number` changed/, 'the run in which the page holds a wrong number');
   assert.match(on.reason(PAGE), /`tasks\[\*\]\.title` changed/, 'a browser test is graded on its page');
-  assert.ok(on.results.every(x => x.title === PAGE || !x.suggestions), 'no browser code suggested for an API test');
+  assert.ok(on.results.every(x => PAGES.includes(x.title) || !x.suggestions), 'no browser code suggested for an API test');
   const { titles, strays, firstOrders, lostInvoices } = await (await fetch(`${URL_}/api/stats`)).json();
   assert.equal(strays, 0, 'a cleanup was given a wrong id');
   assert.equal(firstOrders, 20, 'an order that no test made was deleted');
@@ -61,7 +63,8 @@ async function main() {
   console.log(`ok   api-tests: ${on.results.length} tests match, cleanup untouched (${Math.round((Date.now() - t0) / 1000)}s)`);
 
   const off = run('off');
-  assert.deepEqual(off.grades, Object.fromEntries(Object.keys(WANT).map(t => [t, t === PAGE ? 'strong' : 'not measurable'])));
-  console.log('ok   without the option they are not measurable, and the browser test is graded the same');
+  assert.deepEqual(off.grades, Object.fromEntries(Object.keys(WANT).map(t => [t, PAGES.includes(t) ? 'strong' : 'not measurable'])));
+  assert.deepEqual((await (await fetch(`${URL_}/api/stats`)).json()).lostInvoices, [], 'an invoice that no test made was deleted from the page');
+  console.log('ok   without the option they are not measurable, and the browser tests are graded the same');
 }
 main().then(() => process.exit(0), e => { console.log(`FAIL ${e.message}`); process.exit(1); });

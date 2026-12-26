@@ -57,3 +57,22 @@ test('a number changed in every row is never the right one of another row', () =
   assert.equal(changed, 12);
   assert.ok(json.every(x => !rows.some(y => y.number === x.number)));
 });
+
+const change = (rows, field) => transform(structuredClone(rows), { op: 'change-value', path: ['*', field], sameInRow: true }).json;
+test('a changed number never reaches an id or an order number that happens to be the same', () => {
+  assert.deepEqual(change([{ id: 21, points: 21, shown: 21, owner: { userId: 21 }, tagIds: [21] }], 'points'), [{ id: 21, points: 28, shown: 28, owner: { userId: 21 }, tagIds: [21] }]);
+  assert.deepEqual(change([{ number: 21, points: 21 }], 'points'), [{ number: 1_000_000_028, points: 28 }]);
+  assert.deepEqual(transform({ id: 5, count: 5 }, { op: 'change-value', path: ['count'], sameInRow: true }).json, { id: 5, count: 12 });
+});
+test('a wrong order number is one no record has, in every copy, and does not contain the right one', () => {
+  for (const sameInRow of [true, false]) assert.deepEqual(transform([{ orderNumber: 21, total: 40 }], { op: 'change-value', path: ['*', 'orderNumber'], sameInRow }).json, [{ orderNumber: 1_000_000_028, total: 40 }]);
+  assert.deepEqual(change([{ number: 21, label: 21 }], 'number'), [{ number: 1_000_000_028, label: 1_000_000_028 }]);
+  const { nobodys } = require('../../lib/shared');
+  for (let v = 0; v < 20000; v++) { const n = nobodys(v); assert.ok(n > 1e9 && n < 2 ** 31 && !String(n).includes(String(v)), `${v} -> ${n}`); }
+  for (const v of [99_999_999, 1e8, 999_999_999]) assert.ok(nobodys(v) > 1e9 && nobodys(v) < 2 ** 31, String(v));
+  assert.ok(nobodys(9e12) < 0 && nobodys(-3) < 0);
+});
+test('a number changed in its row is never the right one of another row', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ id: i, position: i + 1 }));
+  assert.ok(change(rows, 'position').every(x => !rows.some(y => y.position === x.position)));
+});
