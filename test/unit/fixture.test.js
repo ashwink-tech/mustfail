@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sentMatch, _internal: { setPath, changeInRows, changeRowTexts, flipRowBooleans, sentBodies } } = require('../../lib/fixture');
+const { EventEmitter } = require('node:events');
+const { sentMatch, markBodyDone, _internal: { setPath, changeInRows, changeRowTexts, flipRowBooleans, sentBodies, recorder } } = require('../../lib/fixture');
 
 test('setPath walks * across every row', () => {
   const json = { data: { items: [{ name: 'a' }, { name: 'b' }] } };
@@ -46,4 +47,31 @@ test('sentMatch: a whole request body, an object from it, or a long string insid
   assert.equal(sentMatch(ti, 'Save'), null, 'short strings are not matched');
   assert.equal(sentMatch(ti, 'something else entirely'), null);
   assert.equal(sentMatch({}, body), null, 'another test saw no requests');
+});
+
+test('baseline: a call still open when the test ends is kept; an answered, cancelled or late one is not', async () => {
+  let saved;
+  const testInfo = { attach: async (name, { body }) => { saved = JSON.parse(body); } };
+  const page = new EventEmitter();
+  const rec = recorder(testInfo);
+  rec.watch(page);
+  const send = (path, type = 'fetch') => {
+    const req = { resourceType: () => type, method: () => 'GET', url: () => 'http://app.test' + path, postData: () => null };
+    page.emit('request', req);
+    return req;
+  };
+  const answer = req => page.emit('response', { request: () => req, status: () => 200, headers: () => ({ 'content-type': 'application/json' }),
+    serverAddr: async () => ({}), fromServiceWorker: () => false, body: async () => Buffer.from('{"ok":true}') });
+  answer(send('/api/answered'));
+  page.emit('requestfailed', send('/api/cancelled'));
+  send('/logo.png', 'image');
+  const open = send('/api/open');
+  const late = send('/api/late');
+  markBodyDone(testInfo);
+  answer(late);                      // too late to have mattered to the test
+  page.emit('requestfailed', open);  // the page closing
+  send('/api/teardown');
+  await rec.finish();
+  assert.deepEqual(saved.endpoints.map(e => e.key), ['GET http://app.test/api/answered']);
+  assert.deepEqual(saved.unanswered, ['GET http://app.test/api/open', 'GET http://app.test/api/late']);
 });

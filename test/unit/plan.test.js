@@ -123,6 +123,27 @@ test('request checks are recorded and never linked to responses', () => {
   assert.equal(p.info[r.key].assertionsLinked, false);
 });
 
+test('a test that ended before any call was answered runs once with every call failing, and changes no other plan', () => {
+  const unanswered = ['GET http://app.test/api/tasks'];
+  const early = row({ title: 'heading' });
+  early.traffic.unanswered = unanswered;
+  const p = plan(twice(early));
+  assert.deepEqual(faultsOf(p, early), [{ op: 'blackout' }]);
+  assert.equal(p.info[early.key].unanswered, true);
+
+  const list = [endpoint('GET', '/api/tasks', { body: { tasks: [{ title: 'Write report' }, { title: 'Review PR' }] } })];
+  const other = row({ title: 'list', endpoints: list, asserted: [{ t: 'Write report', m: 'toHaveText' }] });
+  assert.deepEqual(faultsOf(plan([...twice(other), ...twice(early)]), other), faultsOf(plan(twice(other)), other));
+
+  // One answered call is enough for an ordinary plan.
+  const some = row({ title: 'some', endpoints: list });
+  const before = faultsOf(plan(twice(some)), some);
+  some.traffic.unanswered = unanswered;
+  const both = plan(twice(some));
+  assert.deepEqual(faultsOf(both, some), before);
+  assert.equal(both.info[some.key].unanswered, undefined);
+});
+
 test('a write sent in the body is planned even if its response came after the body ended', () => {
   const del = { ...endpoint('POST', '/admin/roles/batch-delete', { write: true }), count: 0, sentOnly: true, inBody: 1 };
   const setup = endpoint('POST', '/admin/users/batch-delete', { write: true, inBody: 0 });

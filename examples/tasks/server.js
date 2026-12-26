@@ -53,6 +53,9 @@ http.createServer((req, res) => {
       res.writeHead(302, { location: '/login' }); return res.end();
     }
     if (url.pathname === '/api/me') return json({ email: 'ashwin@example.com', plan: 'pro' });
+    // The heading is there at once; its API call takes far longer than a test that only checks the heading.
+    if (url.pathname === '/slow') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<h1>Reports</h1><p id=report></p><script>fetch("/api/slow").then(r=>r.json()).then(d=>{document.getElementById("report").textContent=d.title})</script>'); }
+    if (url.pathname === '/api/slow') return void setTimeout(() => json({ title: 'Quarterly report' }), 8000);
     if (url.pathname === '/labels') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<div id=label></div><script>fetch("/api/labels").then(r=>r.json()).then(d=>{document.getElementById("label").textContent=d.items[0].priorityLabel})</script>'); }
     if (url.pathname === '/api/labels') return json({ items: [{ id: 1, priority: 'High', priorityLabel: 'High' }, { id: 2, priority: 'Low', priorityLabel: 'Low' }] });
     if (url.pathname === '/api/tasks' && req.method === 'GET') return json({ tasks, total: tasks.length });
