@@ -5,6 +5,10 @@
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail
   cloud could show two runs. `mustfail run` now writes a random id into `report.json`, `upload` sends it, and the dashboard
   stores each id once per project. The second upload says the run is already there and passes.
+- **A test that ends before the API answers is graded.** mustfail counted a call when its answer arrived. A test that only
+  checks a fixed heading can end before that on a slow app, and came out "not measurable: No API calls seen". It now runs once
+  with every call failing, like any other test, and a note says it ended before any answer. Such a test can
+  now come out decorative or unproven, so a run with one of those in `--fail-on` may fail; `--fail-on weaker` alone does not.
 
 ## 0.1.0-alpha.54 (API tests: cleanup stays away from other records)
 

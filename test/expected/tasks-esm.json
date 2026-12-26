@@ -31,5 +31,6 @@
   "tasks.spec.ts › serial needs first (depends on the test before it)": "strong",
   "tasks.spec.ts › adds a uniquely named task, waits for the save, reloads and finds it": "strong",
   "tasks.spec.ts › adding a task list is not empty after adding (setup helper checks the row)": "strong (via a helper)",
-  "tasks.spec.ts › done state shown as a ticked checkbox (true/false from the server)": "strong"
+  "tasks.spec.ts › done state shown as a ticked checkbox (true/false from the server)": "strong",
+  "tasks.spec.ts › heading of a page whose API has not answered yet": "decorative"
 }

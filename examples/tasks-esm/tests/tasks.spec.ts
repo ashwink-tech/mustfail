@@ -237,3 +237,9 @@ test.describe('request body', () => {
     expect(req.postDataJSON()).toEqual({ title: created });
   });
 });
+
+test('heading of a page whose API has not answered yet', async ({ page }) => {
+  // Only `page`: the tasksPage fixture opens a page whose calls are answered.
+  await page.goto('/slow');
+  await expect(page.getByRole('heading')).toHaveText('Reports');
+});

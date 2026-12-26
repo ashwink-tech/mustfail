@@ -35,6 +35,16 @@ test('not measurable when the blackout run made no API call', () => {
   assert.match(r.reason, /No API call/);
 });
 
+test('a test that ended before any call was answered: graded by the outage run, and the note says what that means', () => {
+  const r = run([blackout({ status: 'passed', error: '', applied: 1 })], { unanswered: true });
+  assert.equal(r.grade, 'decorative');
+  assert.match(r.notes.join(' '), /before any API call was answered/);
+  const none = run([blackout({ status: 'passed', error: '', applied: 0 })], { unanswered: true });
+  assert.equal(none.grade, 'not measurable');
+  assert.match(none.reason, /before any API call was answered/);
+  assert.equal(run([blackout({ applied: 1 })], { unanswered: true }).grade, 'unproven', 'it fails in the outage, and there was no data to change');
+});
+
 test('write-gated: stops only on a wait after its own write fails', () => {
   const r = run([blackout(), faultRow(KEY, write, { error: WAIT, errorKind: 'action' }), faultRow(KEY, value, { status: 'passed' })]);
   assert.equal(r.grade, 'write-gated');
