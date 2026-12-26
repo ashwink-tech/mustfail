@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { upload, noticeLine, _internal: { trim, gitInfo } } = require('../../lib/upload');
+const { upload, resultLine, noticeLine, _internal: { trim, gitInfo } } = require('../../lib/upload');
 
 const REPORT = { meta: { when: '2026-12-06 01:00 UTC', playwright: '1.62.0', seconds: 300, root: 'tests' },
   results: [{ key: 'chromium › a.spec.ts › t', title: 't', file: 'a.spec.ts', line: 3, grade: 'decorative', reason: 'r', notes: ['n'],
@@ -56,6 +56,23 @@ test('noticeLine: the notice from the server is printed, as a warning annotation
   assert.equal(noticeLine({}, {}), null);
   assert.equal(noticeLine({ notice: 42 }, {}), null);
   assert.equal(noticeLine(null, {}), null);
+});
+
+test('the id of the run is sent as it is in the report, the same each time; an older report has none to send', async () => {
+  const sent = [];
+  const fetchImpl = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 201, json: async () => ({}) }; };
+  const report = { ...REPORT, meta: { ...REPORT.meta, id: '3f0c9a52-7d0e-4a53-9a8e-0c1d2e3f4a5b' } };
+  const send = r => upload({ report: r, server: 'http://x', key: 'k', project: 'p', env: {}, cwd: '/nonexistent', fetchImpl });
+  await send(report); await send(report); await send(REPORT);
+  assert.deepEqual(sent.map(b => b.report.meta.id), [report.meta.id, report.meta.id, undefined]);
+  assert.equal('id' in sent[2].report.meta, false);
+});
+
+test('resultLine: says when the dashboard already had the run', () => {
+  const sent = { project: 'shop', git: { branch: 'main' }, report: { results: [{}, {}] } };
+  assert.equal(resultLine({ sent, url: 'http://x/r/7' }), 'Uploaded 2 tests to shop (main). http://x/r/7');
+  assert.equal(resultLine({ sent, url: 'http://x/r/7', duplicate: true }), 'shop (main) already has this run, so it was not stored again. http://x/r/7');
+  assert.equal(resultLine({ sent: { ...sent, git: { branch: null } } }), 'Uploaded 2 tests to shop.');
 });
 
 test('trim: a --changed run says so, and any other run sends no scope', () => {

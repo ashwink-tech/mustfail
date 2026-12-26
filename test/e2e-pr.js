@@ -61,6 +61,8 @@ git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'base');
 
 mustfail('no saved grades yet', ['run', '--yes', '--fail-on', 'weaker'], 2);
 mustfail('full run', ['run', '--yes'], 0);
+const fullRunId = report().meta.id;
+assert.match(fullRunId, /^[0-9a-f-]{36}$/);
 assert.deepEqual(graded(), { 'page loads': 'decorative', 'total is right': 'strong' });
 mustfail('save', ['save'], 0);
 assert.deepEqual(savedGrades(), { [`app › page.spec.${ext} › page loads`]: 'decorative', [`app › total.spec.${ext} › total is right`]: 'strong' });
@@ -72,6 +74,7 @@ write('server.cjs', fs.readFileSync(path.join(dir, 'server.cjs'), 'utf8') + '\n/
 let out = mustfail('app-only change', ['run', '--yes', '--changed', '--fail-on', 'weaker,decorative'], 0);
 assert.match(out, /Nothing to grade/);
 assert.deepEqual([report().results, report().meta.scope], [[], 'changed'], 'the full run\'s report is replaced');
+assert.notEqual(report().meta.id, fullRunId, 'each run has an id of its own');
 console.log('ok   a branch that changed no spec grades nothing and passes');
 
 write(`tests/helpers/total.${ext}`, HELPER(false)); git('add', '-A'); git('commit', '-qm', 'loosen a check');
