@@ -8,6 +8,9 @@ test.describe('task list', () => {
     await tasksPage.expectTaskTitle(0, 'Write report');
   });
   test('heading is shown', async ({ tasksPage }) => {
+    // The heading is in the page itself: without a wait the test can end before any API call is answered,
+    // and mustfail then has nothing to fault.
+    await tasksPage.page.waitForLoadState('networkidle');
     await expect(tasksPage.page.getByRole('heading')).toHaveText('My tasks');
   });
   test('priority of first task (soft)', async ({ tasksPage }) => {
@@ -163,6 +166,7 @@ test.describe('serial group', () => {
     await expect(tasksPage.rows.first()).toContainText('Write report');
   });
   test('serial second: heading only', async ({ tasksPage }) => {
+    await tasksPage.page.waitForLoadState('networkidle');
     await expect(tasksPage.page.getByRole('heading')).toHaveText('My tasks');
   });
 });
