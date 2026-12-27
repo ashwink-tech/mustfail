@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The report lists the pages that break when an API call fails.** Each entry has the page, the error it threw that
+  nothing caught, the call that returned 500 or came back empty, and the tests that reached it. mustfail showed such an
+  error only when the test stayed green. Now a page that breaks is listed whatever grade the test got. Grades do not
+  change, and the list stays on your machine: it is in the log, `report.html` and `report.json` (`breaks`).
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail

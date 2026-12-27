@@ -95,6 +95,17 @@ Run it again into the same output folder and the new report ends with the tests 
 
 It never changes a grade. Errors the page also throws with no fault are left out. The error text can quote response data, so it stays in the report: `mustfail upload` and the GitHub Actions summary leave it out.
 
+**Pages that break when an API call fails.** The report ends with a list of these, whatever grade the tests got. They are likely bugs in your app, not in your tests:
+
+```
+PAGES THAT BREAK WHEN AN API CALL FAILS (1)
+  /shop: TypeError: Cannot read properties of undefined (reading 'name')
+      when GET /api/products returned 500
+      reached by shop.spec.ts:4  shop opens
+```
+
+It covers calls that returned 500 and lists that came back empty, on pages your tests open. When several calls failed before the page threw, it names them all, since any of them can be the cause. It lists errors nothing caught, so it can't see a page that catches the error and shows nothing, or one that shows an unclear message. In `report.json` the list is `breaks`. It is not uploaded, nor put on the GitHub Actions summary.
+
 `report.json` starts with `version`, the shape of the file. It goes up only when a tool that reads the file would get something wrong.
 
 mustfail hooks in at load time. In your own files, imports of `@playwright/test` (and `playwright/test`) resolve to a thin wrapper that adds the fixtures. Playwright runs from the folder you started mustfail in, as `npx playwright test -c <config>` would. mustfail writes nothing to your repo except the output folder (`.mustfail/` by default). The temporary config that wraps yours lives there, and mustfail removes it at the end.
