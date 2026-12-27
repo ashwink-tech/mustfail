@@ -46,6 +46,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `api-plan.js`, `api-grade.js` | The same two jobs for tests that only call an API (`--experimental api-tests`) |
 | | `lost.js`, `confirm.js` | Which runs to retry or repeat, and how to merge them |
 | | `compare.js`, `target.js`, `shared.js` | Changes since the last run; what counts as local; endpoints and response shapes |
+| | `corrections.js` | What the user says a call or a field is (`mustfail.config.json`), which goes before any guess in `shared.js` |
 | | `colour.js` | Red and green, or plain text where a terminal cannot or should not show them |
 | core | `call-site.js`, `suggest.js`, `fix.js` | Read the user's test files; only `fix.js` writes them |
 | | `report.js`, `summary.js`, `saved.js` | The report; the GitHub Actions summary page; the saved grades file |
@@ -71,6 +72,7 @@ Set by the command for each phase:
 | `MUSTFAIL_EXPECT_MS`, `MUSTFAIL_ACTION_MS` | Assertion and action time limits in fault runs |
 | `MUSTFAIL_ROOT` | The folder of the user's config |
 | `MUSTFAIL_API` | `1` with `--experimental api-tests` |
+| `MUSTFAIL_CORRECTIONS` | What `mustfail.config.json` holds, as JSON |
 | `MUSTFAIL_PREFLIGHT` | Where the wrapper writes what the config says (baseURL, projects) |
 
 Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`; and `NO_COLOR`. In CI, mustfail reads what the CI system says about the branch, commit and pull request, and writes to `GITHUB_STEP_SUMMARY`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { shapeOf, mergeShapes, appearsIn, endpointKey, isWrite, graphqlInfo, isAuthUrl, pathLabel } = require('../../lib/shared');
+const { shapeOf, mergeShapes, appearsIn, endpointKey, isWrite, graphqlInfo, isSignIn, pathLabel } = require('../../lib/shared');
 
 test('shapeOf keeps scalars with their type, reads five rows whole and only the names of the rest, skips id-like keys', () => {
   const s = shapeOf({ items: Array.from({ length: 8 }, (_, i) => ({ id: i, name: `n${i}`, done: i % 2 === 0, total: i })) });
@@ -51,9 +51,9 @@ test('isWrite: HTTP methods, GraphQL mutations, and read-named operations', () =
   assert.equal(graphqlInfo('http://x.test/', 'not json'), null);
 });
 
-test('isAuthUrl and pathLabel', () => {
-  assert.ok(isAuthUrl('http://x.test/api/login'));
-  assert.ok(!isAuthUrl('http://x.test/api/tasks'));
+test('isSignIn and pathLabel', () => {
+  assert.ok(isSignIn('POST', 'http://x.test/api/login'));
+  assert.ok(!isSignIn('POST', 'http://x.test/api/tasks'));
   assert.equal(pathLabel(['data', 'items', '*', 'name']), 'data.items[*].name');
 });
 

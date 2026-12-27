@@ -1,0 +1,9 @@
+{
+  "calls": {
+    "POST /api/search": "read",
+    "POST /api/sessions": "save"
+  },
+  "fields": {
+    "position": "id"
+  }
+}

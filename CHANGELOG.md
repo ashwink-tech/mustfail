@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **You can correct what mustfail guesses about your API**, in a file called `mustfail.config.json`: which calls save, only
+  read or sign in, and which fields name a record. A POST that only searches has its data changed instead of being failed
+  as a save, and a page that deletes by a field called `position` no longer gets the number of another record. Without the
+  file nothing changes.
+
 Found by running public suites of a second API. All of it is for `--experimental api-tests`.
 
 - **A fault could miss its call, and the grade depended on the letters of a generated id.** mustfail knows a call by its URL
