@@ -35,6 +35,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | --- | --- | --- |
 | bin | `mustfail.js` | Picks the command, turns its result into an exit code |
 | cli | `run.js` | The order of a run's steps |
+| | `prove.js` | `prove`: the changed tests against the app without the change, then with it |
 | | `commands.js` | `fix`, `save` and `upload`, which work from the last report |
 | | `args.js`, `stop.js` | Options and help; ending early with a message and exit code 2 |
 | | `project.js` | The user's config, module type and copy of Playwright |
@@ -46,18 +47,20 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `api-plan.js`, `api-grade.js` | The same two jobs for tests that only call an API (`--experimental api-tests`) |
 | | `breaks.js` | Which pages threw an error when a call failed |
 | | `lost.js`, `confirm.js` | Which runs to retry or repeat, and how to merge them |
+| | `prove.js` | What a test's runs with and without the branch's change say about it |
 | | `compare.js`, `target.js`, `shared.js` | Changes since the last run; what counts as local; endpoints and response shapes |
 | | `mocks.js` | Mocks that differ from what the real API sent in the same run |
 | | `colour.js` | Red and green, or plain text where a terminal cannot or should not show them |
 | core | `call-site.js`, `suggest.js`, `fix.js` | Read the user's test files; only `fix.js` writes them |
 | | `report.js`, `summary.js`, `saved.js` | The report; the GitHub Actions summary page; the saved grades file |
-| | `changed.js`, `authors.js` | What git says: changed files, who last changed a test |
+| | `changed.js`, `edited.js`, `authors.js` | What git says: changed files, edited tests, who last changed a test |
 | | `paid.js`, `upload.js` | The two requests mustfail makes itself: what the user's plan includes, and sending grades |
 | worker | `register.js`, `register-esm.mjs`, `esm-hooks.mjs`, `hook-scope.js` | Give the user's files mustfail's `@playwright/test` |
 | | `shim.js`, `shim.mjs`, `fixture.js`, `expect-wrap.js` | Record traffic and assertions; apply faults |
 | | `api-calls.js` | The same for calls made with Playwright's `request` |
 | | `responses.js` | What a response's shape leaves out: rows far down a list, and which calls saved a record |
 | | `sent.js` | What a test checks of the requests its page sent; hands those assertions wrong values |
+| | `visited.js` | Which addresses a test used (`prove`) |
 | | `reporter.js` | Writes one row per run |
 
 "Pure" modules work on data they are given: no files, programs or requests. (`grade.js` asks `call-site.js` for a helper's name.) That is why a saved run can be graded again without a browser.
@@ -68,13 +71,14 @@ Set by the command for each phase:
 
 | Variable | Holds |
 | --- | --- |
-| `MUSTFAIL_MODE` | `baseline`, `fault`, or `off` when not set |
+| `MUSTFAIL_MODE` | `baseline`, `fault`, `prove`, or `off` when not set |
 | `MUSTFAIL_PHASE` | The phase's name, for progress lines |
 | `MUSTFAIL_PLAN`, `MUSTFAIL_RESULTS` | The plan to read and the results file to write |
 | `MUSTFAIL_REPEAT` | How many times each test runs |
 | `MUSTFAIL_EXPECT_MS`, `MUSTFAIL_ACTION_MS` | Assertion and action time limits in fault runs |
 | `MUSTFAIL_ROOT` | The folder of the user's config |
 | `MUSTFAIL_API` | `1` with `--experimental api-tests` |
+| `MUSTFAIL_BEFORE` | With `prove`: the address of the app without the change, in place of the config's baseURL |
 | `MUSTFAIL_PREFLIGHT` | Where the wrapper writes what the config says (baseURL, projects) |
 
 Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`; and `NO_COLOR`. In CI, mustfail reads what the CI system says about the branch, commit and pull request, and writes to `GITHUB_STEP_SUMMARY`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.
@@ -89,6 +93,8 @@ Files in the output folder, each written by one step:
 | `plan.json`, `retry-plan.json`, `confirm-plan.json` | command | yes |
 | `faults.json` | reporter, then the command when it merges retries and repeats in | error lines |
 | `retry.json`, `confirm.json` | reporter | error lines |
+| `before.json`, `after.json` | reporter, with `prove` | error lines |
+| `proof.json` | command, with `prove` | error lines |
 | `report.json`, `report.html` | command | error lines and suggested values |
 
 `mustfail-grades.json`, which users commit, is the only one kept between versions, so its format must stay readable. `report.json` has a `version` for tools that read it: it goes up when a field is removed, renamed or given another meaning.
@@ -108,6 +114,8 @@ Each with what it costs.
 **Files between the phases, not a server.** Every phase can be read, kept and graded again. *Cost:* files of many megabytes on large suites, and response samples on disk, hence the `.gitignore` in the output folder.
 
 **Stale mocks are found in what the baseline saw.** Mocks are compared with responses the user's own tests got from the server, so the check sends no request and cannot change data. *Cost:* an endpoint every test mocks has nothing to compare with, and the report says so.
+
+**`prove` gives no verdict it cannot back.** A test that fails on the old app is proof only if it began, reached that copy and not the new one, and did the same twice. mustfail cannot check that the old copy is healthy or truly old, so it says what makes that doubtful. *Cost:* a new worker mode, and tests with full addresses in them are not judged.
 
 **The weaker result counts.** When two runs of the same fault disagree, the lower grade stands. *Cost:* a test with a race in it can be graded below what it deserves. The note says so.
 
