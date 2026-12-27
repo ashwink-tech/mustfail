@@ -25,6 +25,8 @@ const WANT = {
   'the order sent is a chair': ['strong', /the values the page sent in POST \/api\/orders were wrong/], // though it misses the failed save
   'the order sent has an item': ['weak', /Checks the request it sent, but stayed green/],
   'a chair is what is ordered': ['request check', /other checks that may be about them/],
+  'the wrapping sent is kept, then checked': ['request check', /a real check of what the app sends/],
+  'the address is checked, then that there is a body': ['request check', /other checks that may be about them/],
   'invoices open': ['decorative', /./],
 };
 const t0 = Date.now();

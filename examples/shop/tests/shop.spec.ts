@@ -54,7 +54,7 @@ const order = async page => {
 };
 test('the order sent is a chair', async ({ page }) => {
   const sent = await order(page);
-  expect(sent.postDataJSON()).toEqual({ item: 'Chair' });
+  expect(sent.postDataJSON()).toEqual({ item: 'Chair', wrap: 'Gift paper' });
 });
 test('the order sent has an item', async ({ page }) => {
   const sent = await order(page);
@@ -64,6 +64,17 @@ test('the order sent has an item', async ({ page }) => {
 test('a chair is what is ordered', async ({ page }) => {
   await page.goto('/orders');
   const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().item === 'Chair'), page.getByRole('button', { name: 'Order', exact: true }).click()]);
+  expect(sent.postDataJSON()).toBeTruthy();
+});
+// Both check something real that mustfail cannot make wrong, so neither is decorative or weak.
+test('the wrapping sent is kept, then checked', async ({ page }) => {
+  const { wrap } = (await order(page)).postDataJSON();
+  await expect(page.getByRole('status')).toHaveText('Order sent');
+  expect(wrap).toBe('Gift paper');
+});
+test('the address is checked, then that there is a body', async ({ page }) => {
+  const sent = await order(page);
+  expect(new URL(sent.url()).pathname).toBe('/api/orders');
   expect(sent.postDataJSON()).toBeTruthy();
 });
 // Can end before the invoices are on the page.

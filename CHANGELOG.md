@@ -16,8 +16,9 @@ Grading:
   handed wrong values in place of the sent ones. It is strong when one fails, and weak when it stays green because any value
   will do. The request itself is never changed: it reaches the server as the page made it. A test that was "request check"
   can come out weak, so a run with `--fail-on weak` or `--fail-on weaker` may fail. The README says what mustfail can follow.
-- A text the page shows is no longer taken for a check of the request because the same text was sent. Such a test could
-  come out "request check" instead of decorative, weak or "no data check".
+- A text the page shows is no longer taken for a check of the request because the same text was sent, unless the test read
+  that field of the request itself. Such a test could come out "request check" instead of decorative, weak or "no data
+  check".
 - **A checkbox, switch or button outside a list can come out strong.** A test that checks a setting is on was "no data
   check": a true/false has no text to match. mustfail now matches the control's label to the field's name ("Email
   notifications" and `emailNotifications`) and flips that one field. It does so only when the page saves and deletes

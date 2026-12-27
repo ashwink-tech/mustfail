@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { start, watchRequests, sentExpect, readAsText, _internal: { wrong, wrongText } } = require('../../lib/sent');
+const vm = require('node:vm');
+const { start, watchRequests, sentExpect, readAsText, keptFrom, _internal: { wrong, wrongText } } = require('../../lib/sent');
 const { faulter, recorder } = require('../../lib/fixture')._internal;
 const { buildPlan } = require('../../lib/plan');
 const { grade } = require('../../lib/grade');
@@ -14,6 +15,8 @@ const requestClass = () => class Request {
   method() { return 'POST'; }
   url() { return 'http://app.test/api/tasks'; }
   headers() { return { 'content-type': this.type }; }
+  async allHeaders() { return { 'x-user': 'ann lee' }; }
+  async headerValue(name) { return (await this.allHeaders())[name] ?? null; }
   postData() { return this.body; }
   postDataJSON() { const t = this.postData(); return this.type.includes('form') ? Object.fromEntries(new URLSearchParams(t)) : JSON.parse(t); }
 };
@@ -109,6 +112,46 @@ test('a request picked out by what it holds may be the check, so staying green s
   // Not one the test only kept.
   assert.equal(await unclear(async (expect, q) => { const all = []; await picks(() => all.push(q.postData())); expect(all[0]).toBeTruthy(); }), undefined);
   assert.equal(await unclear(async (expect, q) => { const all = []; await picks(() => all.push(q.postDataJSON())); expect(all[0]).toBeTruthy(); }), undefined);
+});
+
+test('a field the test kept is known as sent when it is checked later', async () => {
+  const later = () => new Promise(r => setImmediate(r));
+  const from = async (take, value) => {
+    const Request = requestClass(), watch = start(), req = new Request({ title: 'Tea', note: 'Buy milk', qty: 3, done: true });
+    watchRequests(req);
+    // How Playwright calls the function given to waitForRequest, and a page.on() handler.
+    const playwright = vm.runInThisContext('({ listener(f, r) { return f(r); }, _callHandler(f, r) { return f(r); } })', { filename: '/app/node_modules/playwright-core/lib/client/waiter.js' });
+    const page = { waitForRequest: async f => { await later(); playwright.listener(f, req); return req; }, on: f => playwright._callHandler(f, req) };
+    try { await take(req, page); await later(); return keptFrom(value); } finally { watch.stop(); }
+  };
+  assert.equal(await from(r => { const { title } = r.postDataJSON(); return title; }, 'Tea'), SAVE, 'a short one too');
+  assert.equal(await from(r => r.postDataJSON().note, 'Buy milk'), SAVE);
+  assert.equal(await from(r => r.postDataJSON().note, 'Tea'), null, 'the test never read the title');
+  assert.equal(await from(r => r.postDataJSON().qty, 3), null, 'a number is too often equal to another one');
+  assert.equal(await from(() => {}, 'Tea'), null);
+  // Only used to pick out the request: a text off the page that is equal to it says nothing about the request.
+  assert.equal(await from((r, page) => page.waitForRequest(q => q.postDataJSON().title === 'Tea'), 'Tea'), null);
+  assert.equal(await from((r, page) => page.on(q => q.postDataJSON().title), 'Tea'), SAVE, 'a page.on() handler keeps it');
+  assert.equal(await from(async (r, page) => (await page.waitForRequest(q => q.postDataJSON().title === 'Tea')).postDataJSON().title, 'Tea'), SAVE, 'picked out by it, then kept');
+  assert.equal(keptFrom('Tea'), null, 'no test is running');
+});
+
+test('a check of the request\'s address or headers counts as one, before the body is read as after it', async () => {
+  const unclear = async body => (await both(body)).sent.unclear;
+  const any = (expect, q) => expect(q.postDataJSON()).toBeTruthy();
+  assert.equal(await unclear((expect, q) => { expect(new URL(q.url()).pathname).toBe('/api/tasks'); any(expect, q); }), true);
+  assert.equal(await unclear((expect, q) => { any(expect, q); expect(new URL(q.url()).pathname).toBe('/api/tasks'); }), true);
+  assert.equal(await unclear((expect, q) => { expect(q.url().endsWith('/api/tasks')).toBe(true); any(expect, q); }), true, 'worked out in the same line');
+  assert.equal(await unclear((expect, q) => { expect(q.method()).toBe('POST'); any(expect, q); }), true);
+  assert.equal(await unclear((expect, q) => { expect(q.headers()['content-type']).toBe('application/json'); any(expect, q); }), true);
+  assert.equal(await unclear((expect, q) => { expect(q.headers()).toHaveProperty('content-type'); any(expect, q); }), true);
+  assert.equal(await unclear(async (expect, q) => { const url = new URL(q.url()); await null; await null; expect(url.pathname).toBe('/api/tasks'); any(expect, q); }), true, 'kept, and checked later');
+  assert.equal(await unclear(async (expect, q) => { expect(await q.headerValue('x-user')).toBe('ann lee'); any(expect, q); }), true, 'headers that are awaited');
+  assert.equal(await unclear(async (expect, q) => { expect(await q.allHeaders()).toEqual({ 'x-user': 'ann lee' }); any(expect, q); }), true);
+  assert.equal(await unclear(async (expect, q) => { await expect.poll(() => q.url()).toBe('http://app.test/api/tasks'); any(expect, q); }), true);
+  // Looked at, and not checked: what waitForRequest(r => r.url().includes(...)) does, and Playwright itself.
+  assert.equal(await unclear(async (expect, q) => { q.url().includes('/api'); q.method(); await null; await null; expect(7).toBe(7); any(expect, q); }), undefined);
+  assert.equal(await unclear((expect, q) => { q.url(); any(expect, q); }), undefined);
 });
 
 test('expect() of a function gets that function, and not one of mustfail\'s', () => {

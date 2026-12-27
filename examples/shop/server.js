@@ -22,7 +22,7 @@ const pages = {
     `const load=()=>fetch('/api/orders').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{document.querySelector('ul').innerHTML=
       d.orders.map(o=>'<li>'+o.item+'</li>').join('')});load();
      const say=t=>{document.querySelector('[role=status]').textContent=t},post=(u,b)=>fetch(u,{method:'POST',body:JSON.stringify(b)});
-     document.getElementById('order').onclick=()=>post('/api/orders',{item:'Chair'}).then(load).then(()=>say('Order sent'));
+     document.getElementById('order').onclick=()=>post('/api/orders',{item:'Chair',wrap:'Gift paper'}).then(load).then(()=>say('Order sent'));
      document.getElementById('find').onclick=()=>post('/api/orders/match',{}).then(load).then(()=>say('Search done'));`),
 };
 http.createServer((q, s) => {

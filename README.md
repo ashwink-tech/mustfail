@@ -351,13 +351,13 @@ Such a test gets one more run, in which its assertions are handed wrong values i
 
 **The request itself is never changed.** It reaches your server, or your mock, as the page made it. Only Playwright's own matcher sees the wrong values, so no click, later call or cleanup can use one.
 
-mustfail follows a body read with `postDataJSON()` or `postData()`: the whole of it, a part, or a field read right in the assertion, also through `expect.poll` and in a list the test collects. These stay "request check", or keep the grade they have:
+mustfail follows a body read with `postDataJSON()` or `postData()`: the whole of it, a part, or a field read right in the assertion, also through `expect.poll` and in a list the test collects. These come out "request check", or keep the grade they have:
 
-- a field stored in a variable and checked after an `await`, or one taken from `JSON.parse(req.postData())`
+- a text field stored in a variable and checked after an `await` (a number or true/false stored that way isn't recognised), or one taken from `JSON.parse(req.postData())`
 - anything inside `toPass()`, where a wrong value would repeat the steps in it
 - a request picked out by its body, as in `page.waitForRequest(r => r.postDataJSON().title === title)`: that may be the check itself
 - `.not` and custom matchers
-- a request's URL, query and headers, file uploads, and `postDataBuffer()`
+- a request's URL, method, query and headers, whether they are checked before the body or after it, file uploads, and `postDataBuffer()`
 
 ## Limits today
 
