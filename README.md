@@ -95,6 +95,28 @@ Run it again into the same output folder and the new report ends with the tests 
 
 It never changes a grade. Errors the page also throws with no fault are left out. The error text can quote response data, so it stays in the report: `mustfail upload` and the GitHub Actions summary leave it out.
 
+### Mocks that no longer match the API
+
+A test that mocks a call passes even when the API has changed since. When one test mocks a call (`page.route`, `routeFromHAR`) and another test in the same run lets it reach the server, mustfail compares the two answers:
+
+```
+STALE MOCKS — A mock does not match what the API sent in this run (grades do not change)
+  GET /api/profile
+      `user.full_name` is in the mock, but in no response the API sent. The API sent `fullName` there, which the mock lacks.
+      `user.visits` is text in the mock and a number in the API's response.
+      mocked in tests/profile.spec.ts:12  shows the name
+      called for real in tests/home.spec.ts:4  greets the user
+```
+
+- **It sends no request of its own.** It reads the answers your tests already got in the baseline, so it can't create, change or delete anything.
+- **Only names and types are compared**, in JSON answers with a status below 400. A mock that leaves fields out is normal and isn't listed.
+- **An endpoint no test calls for real can't be checked.** The report names it. With `--experimental api-tests`, calls from tests that use only `request` count as real ones too.
+- **"The API" is whatever server answered your tests.** A stub server counts as real.
+- **A field the API sends only sometimes can be listed wrongly**, if no answer in this run had it. When rows have a `type`, `kind` or `__typename`, a mock of a kind the API didn't send isn't checked for extra fields.
+- Left out: GraphQL calls with no name or several in one request, JSON-RPC, and answers from a service worker.
+
+`report.json` lists the same under `mocks`. `mustfail upload` doesn't send it.
+
 `report.json` starts with `version`, the shape of the file. It goes up only when a tool that reads the file would get something wrong.
 
 mustfail hooks in at load time. In your own files, imports of `@playwright/test` (and `playwright/test`) resolve to a thin wrapper that adds the fixtures. Playwright runs from the folder you started mustfail in, as `npx playwright test -c <config>` would. mustfail writes nothing to your repo except the output folder (`.mustfail/` by default). The temporary config that wraps yours lives there, and mustfail removes it at the end.
@@ -293,6 +315,7 @@ npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/
 node test/e2e-paid.js      # the @survives-outage tag with and without a plan, on examples/rates
 node test/e2e-api.js       # API tests with --experimental api-tests, on examples/api
+node test/e2e-mocks.js     # mocks that differ from the real API
 node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions

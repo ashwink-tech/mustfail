@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Mocks that no longer match the API are listed.** When one test mocks a call (`page.route`, a HAR file) and another test
+  in the same run lets it reach the server, mustfail compares the two answers and lists each field that only the mock has,
+  or that has another type there. The app and its mock can agree on a field the API never sends, and then the tests pass
+  while the real page is broken. mustfail sends no request for this, changes no grade, and names fields without their values.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail

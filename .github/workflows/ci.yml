@@ -67,6 +67,8 @@ jobs:
       # API tests, which open no browser (--experimental api-tests).
       - run: node test/e2e-api.js
       - run: node test/e2e-setup.js
+      # Mocks compared with what the real API sent.
+      - run: node test/e2e-mocks.js
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
