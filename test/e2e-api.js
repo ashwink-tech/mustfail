@@ -26,6 +26,11 @@ const WANT = {
   'a deleted order is gone': 'strong',
   'creates an invoice': 'strong',
   'creates an invoice that afterAll deletes': 'strong',
+  'a deleted note leaves the list': 'strong',
+  'a note cannot be changed without signing in': 'strong',
+  'a new note has no comments': 'strong',
+  'a tag shows up in the list of tags': 'strong',
+  'creates a note, and tidies up itself': 'no data check',
   [PAGE]: 'strong',
   [INVOICE]: 'strong',
 };
@@ -51,13 +56,18 @@ async function main() {
   assert.match(on.reason('a task needs a title'), /refuses the call \(422\)/);
   assert.match(on.reason('lists the order it made'), /the values in GET \/api\/orders were wrong/);
   assert.match(on.reason('a deleted order is gone'), /DELETE \/api\/orders\/:id answered as usual but deleted nothing/);
+  assert.match(on.reason('a deleted note leaves the list'), /DELETE \/api\/notes\/:id answered as usual but deleted nothing/);
+  assert.match(on.reason('a note cannot be changed without signing in'), /refuses the call \(401\)/);
+  assert.match(on.reason('a new note has no comments'), /a row appeared in the empty `comments`/);
+  assert.match(on.reason('a tag shows up in the list of tags'), /the values in GET \/api\/tags were wrong/);
   assert.match(on.reason(INVOICE), /`\[\*\]\.number` changed/, 'the run in which the page holds a wrong number');
   assert.match(on.reason(PAGE), /`tasks\[\*\]\.title` changed/, 'a browser test is graded on its page');
   assert.ok(on.results.every(x => PAGES.includes(x.title) || !x.suggestions), 'no browser code suggested for an API test');
-  const { titles, strays, firstOrders, lostInvoices } = await (await fetch(`${URL_}/api/stats`)).json();
+  const { titles, strays, firstOrders, lostInvoices, firstNote } = await (await fetch(`${URL_}/api/stats`)).json();
   assert.equal(strays, 0, 'a cleanup was given a wrong id');
   assert.equal(firstOrders, 20, 'an order that no test made was deleted');
   assert.deepEqual(lostInvoices, [], 'an invoice that no test made was deleted');
+  assert.ok(firstNote, 'a note that no test made was deleted');
   assert.deepEqual(titles.slice(0, 2), ['Buy milk', 'Pay rent'], 'the tasks that were there still are');
   assert.ok(!titles.some(t => /^mustfail-/.test(t)), 'no wrong value was saved');
   console.log(`ok   api-tests: ${on.results.length} tests match, cleanup untouched (${Math.round((Date.now() - t0) / 1000)}s)`);
