@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Fix suggestions for tests that end before the page shows its data.** A test that only checks a fixed heading can end
+  before the app's answer arrives or is drawn. mustfail read the page at that moment, found nothing to check, and gave
+  few or no suggestions. In the baseline it now waits for calls still open when a test passes (2 seconds at most, and not
+  again for a call that never ends, such as long polling) and reads the page after that. What arrives late is used for
+  suggestions only: grades do not change.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail
