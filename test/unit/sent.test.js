@@ -166,6 +166,10 @@ test('mustfail reading a body to record it is not the test reading it', async ()
     rec.watch({ on: (n, f) => { (on[n] = on[n] || []).push(f); }, off() {}, pages: () => [] });
     for (const f of on.request) f(req);
     assert.equal(readAsText(), false);
+    for (const f of on.response) f({ request: () => req, status: () => 200, headers: () => ({ 'content-type': 'application/json' }),
+      serverAddr: async () => ({}), fromServiceWorker: () => false, body: async () => Buffer.from('{"tasks":[]}') });
+    await new Promise(r => setTimeout(r, 20)); // its body is read a moment after it arrived
+    assert.equal(readAsText(), false, 'nor when the answer is in');
     req.postData();
     assert.equal(readAsText(), true);
   } finally { await rec.finish(); }

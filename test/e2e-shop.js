@@ -22,6 +22,10 @@ const WANT = {
   'invoice 52 has its total': ['strong', /`invoices\[\*\]\.total` changed/],
   'an order is sent': ['weak', /its own write failed \(POST \/api\/orders returned 500\)/],
   'a search runs': ['no data check', /./], // a POST too, but one that saves nothing
+  'the order sent is a chair': ['strong', /the values the page sent in POST \/api\/orders were wrong/], // though it misses the failed save
+  'the order sent has an item': ['weak', /Checks the request it sent, but stayed green/],
+  'a chair is what is ordered': ['request check', /other checks that may be about them/],
+  'invoices open': ['decorative', /./],
 };
 const t0 = Date.now();
 const report = path.join(DIR, '.mustfail', 'report.json');
@@ -37,4 +41,6 @@ for (const r of results) assert.match(r.reason, WANT[r.title][1], r.title);
 const saves = fs.readFileSync(SAVES, 'utf8').trim().split('\n');
 assert.deepEqual([...new Set(saves)], ['/privacy']);
 assert.ok(!results.find(r => r.title === 'usage is still shared after a save').notes.some(n => /flipped/.test(n)), 'nor was one shown to a page that saves with a form');
+// It ended before the invoices arrived, and is still told what to check.
+assert.match(JSON.stringify(results.find(r => r.title === 'invoices open').suggestions || []), /INV-0001|20\.25/);
 console.log(`ok   settings, long lists and saves (${Math.round((Date.now() - t0) / 1000)} s)`);

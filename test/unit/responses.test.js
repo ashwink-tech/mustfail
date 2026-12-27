@@ -45,7 +45,7 @@ test('a call saved a record when a list holds it only after the call', () => {
     if (kind === 'read') return f.read(i + 1, x, json);
     const answer = f.write(i + 1, x, JSON.stringify(body || {}));
     if (json) answer(json);
-  }); return [...f.found()]; };
+  }); return [...f.found().keys()]; };
   const rows = (...ids) => ({ orders: ids.map(id => ({ id })) });
   const key = 'POST http://app.test/api/orders';
   assert.deepEqual(find([['read', list, rows(1)], ['write', key, { id: 2 }], ['read', list, rows(1, 2)]]), [key]);
@@ -79,7 +79,7 @@ test('baseline: the recorder marks such a call, and the plan, the grade and the 
   call('GET', [{ id: 1, item: 'Lamp' }]); call('POST', { id: 2, item: 'Chair' }, '{"item":"Chair"}'); call('GET', [{ id: 1, item: 'Lamp' }, { id: 2, item: 'Chair' }]);
   await rec.finish();
   const post = saved.endpoints.find(e => e.method === 'POST');
-  assert.equal(post.saved, true);
+  assert.equal(post.saved, 'id');
   const r = row({ endpoints: saved.endpoints.map(e => ({ ...e, inBody: 1 })), asserted: [{ t: 'Sent', m: 'toHaveText' }] });
   assert.deepEqual(remoteWrites([r]), ['POST /orders at https://staging.example.com']);
   const plan = buildPlan({ rows: twice(r), setupProjects: [] });
@@ -88,6 +88,13 @@ test('baseline: the recorder marks such a call, and the plan, the grade and the 
   const [g] = grade(plan, { rows: [faultRow(r.key, { op: 'blackout' }), faultRow(r.key, write, { status: 'passed' })] }).results;
   assert.equal(g.grade, 'weak');
   assert.match(g.reason, /its own write failed/);
+  // Seen in one run only, by the id in its answer: a look-up that met a record another test made just then.
+  const persists = (...by) => buildPlan({ rows: by.map((saved, repeat) => ({ ...r, repeat, traffic: { ...r.traffic, endpoints: r.traffic.endpoints.map(e => ({ ...e, ...(e.write ? { saved } : {}) })) } })), setupProjects: [] })
+    .tests[r.key].faults.find(f => f.op === 'fail-write').persisting === true;
+  assert.deepEqual([persists('id', undefined), persists(undefined, 'id'), persists('id', 'id')], [false, false, true]);
+  assert.equal(persists('text', undefined), true, 'the second run can find the text of the first in the list already');
+  const denied = buildPlan({ rows: ['text', undefined].map((saved, repeat) => ({ ...r, repeat, traffic: { ...r.traffic, endpoints: r.traffic.endpoints.map(e => ({ ...e, ...(e.write ? (saved ? { saved } : { saved, unsaved: true }) : {}) })) } })), setupProjects: [] });
+  assert.ok(!denied.tests[r.key].faults.some(f => f.persisting), 'the list of the other run shows that it saved nothing');
 });
 
 const settings = endpoint('GET', '/api/settings', { body: { emailNotifications: true, sms: { enabled: false }, notifications: { push: true }, autoDelete: true, plan: 'Team' } });

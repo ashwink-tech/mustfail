@@ -23,7 +23,7 @@ const pages = {
       d.orders.map(o=>'<li>'+o.item+'</li>').join('')});load();
      const say=t=>{document.querySelector('[role=status]').textContent=t},post=(u,b)=>fetch(u,{method:'POST',body:JSON.stringify(b)});
      document.getElementById('order').onclick=()=>post('/api/orders',{item:'Chair'}).then(load).then(()=>say('Order sent'));
-     document.getElementById('find').onclick=()=>post('/api/orders/latest',{}).then(load).then(()=>say('Search done'));`),
+     document.getElementById('find').onclick=()=>post('/api/orders/match',{}).then(load).then(()=>say('Search done'));`),
 };
 http.createServer((q, s) => {
   const j = o => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); };
@@ -34,7 +34,7 @@ http.createServer((q, s) => {
   if (pages[q.url]) { s.setHeader('content-type', 'text/html'); return s.end(pages[q.url]); }
   if (q.url === '/api/settings') return j({ plan: 'Team plan', emailNotifications: true, betaTester: true, features: { export: { enabled: true } } });
   if (q.url === '/api/invoices') return j({ invoices });
-  if (q.url === '/api/orders/latest') return j({ order: orders[0] });
+  if (q.url === '/api/orders/match') return j({ order: orders.at(-1) }); // the one every list holds, whatever other tests add
   if (q.url === '/api/orders' && q.method === 'GET') return j({ orders });
   if (q.url === '/api/orders') {
     let b = ''; q.on('data', d => { b += d; });

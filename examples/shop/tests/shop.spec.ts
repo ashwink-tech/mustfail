@@ -44,3 +44,30 @@ test('a search runs', async ({ page }) => {
   await page.getByRole('button', { name: 'Find' }).click();
   await expect(page.getByRole('status')).toHaveText('Search done');
 });
+// A save that answers 200, by tests that check what the page sent.
+const order = async page => {
+  await page.goto('/orders');
+  await expect(page.locator('li').first()).toBeAttached();
+  const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST'), page.getByRole('button', { name: 'Order', exact: true }).click()]);
+  await expect(page.getByRole('status')).toHaveText('Order sent');
+  return sent;
+};
+test('the order sent is a chair', async ({ page }) => {
+  const sent = await order(page);
+  expect(sent.postDataJSON()).toEqual({ item: 'Chair' });
+});
+test('the order sent has an item', async ({ page }) => {
+  const sent = await order(page);
+  expect(sent.postDataJSON().item).toBeTruthy();
+});
+// The title is what picks the request out, so a wrong one would fail this, though its assertion takes any.
+test('a chair is what is ordered', async ({ page }) => {
+  await page.goto('/orders');
+  const [sent] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().item === 'Chair'), page.getByRole('button', { name: 'Order', exact: true }).click()]);
+  expect(sent.postDataJSON()).toBeTruthy();
+});
+// Can end before the invoices are on the page.
+test('invoices open', async ({ page }) => {
+  await page.goto('/invoices');
+  await expect(page.getByRole('heading')).toHaveText('Invoices');
+});

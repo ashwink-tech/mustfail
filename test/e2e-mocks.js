@@ -14,7 +14,7 @@ fs.symlinkSync(path.join(ROOT, 'examples', 'cart', 'node_modules'), path.join(di
 const LOG = path.join(dir, 'requests.log');
 const write = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 write('package.json', '{"name":"mocks","private":true}');
-write('playwright.config.ts', fs.readFileSync(path.join(ROOT, 'examples', 'rates', 'playwright.config.ts'), 'utf8').replaceAll('4128', '4131'));
+write('playwright.config.ts', fs.readFileSync(path.join(ROOT, 'examples', 'rates', 'playwright.config.ts'), 'utf8').replaceAll('4128', '4132'));
 write('server.js', `const http = require('http'), fs = require('fs');
 const page = \`<h1></h1><p id="price"></p><button>Delete</button><script>
 fetch('/api/profile').then(r => r.json()).then(d => { document.querySelector('h1').textContent = d.user.full_name || 'Guest'; });
@@ -27,7 +27,7 @@ http.createServer((q, s) => {
   if (q.url === '/api/profile') return json({ user: { id: 1, fullName: 'Ann', visits: 3 } });
   if (q.url === '/api/plan') return json({ price: 42, seats: null });
   s.setHeader('content-type', 'text/html'); s.end(page);
-}).listen(4131);
+}).listen(4132);
 `);
 write('tests/mocked.spec.ts', `import { test, expect } from '@playwright/test';
 test('shows the name', async ({ page }) => {
