@@ -243,3 +243,35 @@ test('heading of a page whose API has not answered yet', async ({ page }) => {
   await page.goto('/slow');
   await expect(page.getByRole('heading')).toHaveText('Reports');
 });
+
+test.describe('what the page sent', () => {
+  let created = '';
+  test.afterEach(async ({ page }) => {
+    if (created) {
+      await page.evaluate(t => fetch('/api/tasks/by-title/' + encodeURIComponent(t), { method: 'DELETE' }).then(r => r.status), created);
+      created = '';
+    }
+  });
+  test('save sends a title (any title will do)', async ({ tasksPage, page }) => {
+    created = 'any-' + Date.now();
+    await tasksPage.newTask.fill(created);
+    const [req] = await Promise.all([page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/tasks')), page.locator('#add button').click()]);
+    expect(req.postDataJSON()).toHaveProperty('title');
+    expect(req.postDataJSON().title).toBeTruthy();
+  });
+  test('picks out the save by its title, then checks the page', async ({ tasksPage, page }) => {
+    // The title is read from the request, but no assertion is about the request.
+    created = 'picked-' + Date.now();
+    await tasksPage.newTask.fill(created);
+    await Promise.all([page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON()?.title === created), page.locator('#add button').click()]);
+    await page.getByText(created).waitFor();
+    expect(await tasksPage.rows.last().locator('.title').innerText()).toBe(created);
+  });
+  test('mocked save: sends the typed title', async ({ tasksPage, page }) => {
+    let sent: any;
+    await page.route('**/api/tasks', async r => { sent = r.request().postDataJSON(); await r.fulfill({ status: 201, json: { id: 1, done: false, priority: 'low', ...sent } }); });
+    await tasksPage.newTask.fill('Never saved');
+    await page.locator('#add button').click();
+    await expect.poll(() => sent).toEqual({ title: 'Never saved' });
+  });
+});
