@@ -1,30 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.56 (more tests graded, and `mustfail prove`)
 
-- **Fix suggestions for tests that end before the page shows its data.** A test that only checks a fixed heading can end
-  before the app's answer arrives or is drawn. mustfail read the page at that moment, found nothing to check, and gave
-  few or no suggestions. In the baseline it now waits for calls still open when a test passes (2 seconds at most, and not
-  again for a call that never ends, such as long polling) and reads the page after that. What arrives late is used for
-  suggestions only: grades do not change.
+**A build that passed may fail after this update, with no change to your tests.** Grades can go up or down, for two reasons:
+tests that check what the page sent are graded, and checkboxes, long lists and saves are graded more accurately. A test
+that was "request check" or "no data check" can now come out weak, and one that was "request check" can also come out
+decorative. A run with one of those in `--fail-on`, or with `--fail-on weaker`, may then fail. Run mustfail once without
+`--fail-on` to see what changed; if you keep saved grades and agree with the new ones, run `npx mustfail save`. A test can get
+up to two more runs than before.
 
-## Unreleased (checkboxes, long lists and saves graded more accurately)
-
-Grades can change in both directions, so a run with `--fail-on weaker` may report a test that did not change.
-
-- **A checkbox, switch or button outside a list can come out strong.** A test that checks a setting is on was "no data
-  check": a true/false has no text to match. mustfail now matches the control's label to the field's name ("Email
-  notifications" and `emailNotifications`) and flips that one field. It does so only when the page saves and deletes
-  nothing during the test and its cleanup, and staying green lowers no grade. Each test can get one more run.
-- **Rows far down a long list are linked by any text only they have**, such as an invoice number or a customer, not
-  only by a field called `name` or `title`. A decimal the same assertion read, such as the row's total, is linked too.
-  Whole numbers are not, since one can be what a page deletes the record by.
-- **A save that does not look like one is recognised by what it did.** `POST /orders` answered with 200 counts as a save
-  when the page's list lacks the record before the call and holds it after. A test that stays green when that call fails
-  is "weak" now. mustfail also stops before the fault runs when such a save goes to an address that is not local.
-- A row that only moved down a list is no longer taken for one the test created.
-
-## Unreleased
+Grading:
 
 - **Tests that check what the page sent are graded.** `expect(request.postDataJSON()).toEqual({ title })` came out "request
   check": a real check, but nothing showed what it was worth. Such a test now gets one more run, in which its assertions are
@@ -33,34 +18,44 @@ Grades can change in both directions, so a run with `--fail-on weaker` may repor
   can come out weak, so a run with `--fail-on weak` or `--fail-on weaker` may fail. The README says what mustfail can follow.
 - A text the page shows is no longer taken for a check of the request because the same text was sent. Such a test could
   come out "request check" instead of decorative, weak or "no data check".
+- **A checkbox, switch or button outside a list can come out strong.** A test that checks a setting is on was "no data
+  check": a true/false has no text to match. mustfail now matches the control's label to the field's name ("Email
+  notifications" and `emailNotifications`) and flips that one field. It does so only when the page saves and deletes
+  nothing during the test and its cleanup, and staying green lowers no grade. Each test can get one more run.
+- **A page shown a wrong true/false can no longer save by it.** A test that turns a setting on when it is off would have
+  turned it off, because the page showed the wrong state. When a test's page saves nothing in the baseline, a run that
+  makes a true/false wrong now stops any save the page tries.
+- **Rows far down a long list are linked by any text only they have**, such as an invoice number or a customer, not
+  only by a field called `name` or `title`. A decimal the same assertion read, such as the row's total, is linked too.
+  Whole numbers are not, since one can be what a page deletes the record by.
+- **A save that does not look like one is recognised by what it did.** `POST /orders` answered with 200 counts as a save
+  when the page's list lacks the record before the call and holds it after. A test that stays green when that call fails
+  is "weak" now. mustfail also stops before the fault runs when such a save goes to an address that is not local.
+- A row that only moved down a list is no longer taken for one the test created.
 
-## Unreleased
+New, and no grade changes because of these:
 
-- **Mocks that no longer match the API are listed.** When one test mocks a call (`page.route`, a HAR file) and another test
-  in the same run lets it reach the server, mustfail compares the two answers and lists each field that only the mock has,
-  or that has another type there. The app and its mock can agree on a field the API never sends, and then the tests pass
-  while the real page is broken. mustfail sends no request for this, changes no grade, and names fields without their values.
-
-## Unreleased
-
-- **The report lists the pages that break when an API call fails.** Each entry has the page, the error it threw that
-  nothing caught, the call that returned 500 or came back empty, and the tests that reached it. mustfail showed such an
-  error only when the test stayed green. Now a page that breaks is listed whatever grade the test got. Grades do not
-  change, and the list stays on your machine: it is in the log, `report.html` and `report.json` (`breaks`).
-
-## Unreleased
-
+- **Fix suggestions for tests that end before the page shows its data.** A test that only checks a fixed heading can end
+  before the app's answer arrives or is drawn. mustfail read the page at that moment, found nothing to check, and gave
+  few or no suggestions. In the baseline it now waits for calls still open when a test passes (2 seconds at most, and not
+  again for a call that never ends, such as long polling) and reads the page after that. What arrives late is used for
+  suggestions only: grades do not change.
 - **`mustfail prove --before <url>` shows whether a bug fix's tests fail without the fix.** A test written after the fix can
   agree with the bug: it passes with the fix and without it. `prove` runs the spec files a branch changed against a copy of
   the app without the change, which you start, and then against the app with it. It lists the new and edited tests that
   pass on both. `--require-proof` exits with 1 unless at least one test fails without the change.
-
-## Unreleased
-
 - **`--changed` warns when the branch changed the answer a test expects.** A test edited from `toHaveText('42')` to
   `toHaveText('43')` keeps its grade, so nothing showed it. The log and the GitHub Actions summary now list each existing
   assertion whose expected value the branch changed, with the old and the new one. It never fails the run, and
   `mustfail upload` does not send the values.
+- **The report lists the pages that break when an API call fails.** Each entry has the page, the error it threw that
+  nothing caught, the call that returned 500 or came back empty, and the tests that reached it. mustfail showed such an
+  error only when the test stayed green. Now a page that breaks is listed whatever grade the test got. Grades do not
+  change, and the list stays on your machine: it is in the log, `report.html` and `report.json` (`breaks`).
+- **Mocks that no longer match the API are listed.** When one test mocks a call (`page.route`, a HAR file) and another test
+  in the same run lets it reach the server, mustfail compares the two answers and lists each field that only the mock has,
+  or that has another type there. The app and its mock can agree on a field the API never sends, and then the tests pass
+  while the real page is broken. mustfail sends no request for this, changes no grade, and names fields without their values.
 
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
