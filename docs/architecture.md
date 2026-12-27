@@ -49,8 +49,8 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `colour.js` | Red and green, or plain text where a terminal cannot or should not show them |
 | core | `call-site.js`, `suggest.js`, `fix.js` | Read the user's test files; only `fix.js` writes them |
 | | `report.js`, `summary.js`, `saved.js` | The report; the GitHub Actions summary page; the saved grades file |
-| | `changed.js`, `authors.js` | What git says: changed files, who last changed a test |
-| | `paid.js`, `upload.js` | The two requests mustfail makes itself: what the user's plan includes, and sending grades |
+| | `repo.js`, `changed.js`, `authors.js` | What git says: the repository, changed files, who last changed a test |
+| | `paid.js`, `upload.js`, `send-fixes.js` | The two requests mustfail makes itself: what the user's plan includes, and sending grades, with the fixes when asked to |
 | worker | `register.js`, `register-esm.mjs`, `esm-hooks.mjs`, `hook-scope.js` | Give the user's files mustfail's `@playwright/test` |
 | | `shim.js`, `shim.mjs`, `fixture.js`, `expect-wrap.js` | Record traffic and assertions; apply faults |
 | | `api-calls.js` | The same for calls made with Playwright's `request` |
@@ -73,7 +73,7 @@ Set by the command for each phase:
 | `MUSTFAIL_API` | `1` with `--experimental api-tests` |
 | `MUSTFAIL_PREFLIGHT` | Where the wrapper writes what the config says (baseURL, projects) |
 
-Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`; and `NO_COLOR`. In CI, mustfail reads what the CI system says about the branch, commit and pull request, and writes to `GITHUB_STEP_SUMMARY`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.
+Set by users: `MUSTFAIL_HOOK_PACKAGES`, `MUSTFAIL_SERVER`, `MUSTFAIL_UPLOAD_KEY`, `MUSTFAIL_PROJECT`, `MUSTFAIL_NO_AUTHORS`, `MUSTFAIL_SEND_FIXES`; and `NO_COLOR`. In CI, mustfail reads what the CI system says about the branch, commit and pull request, and writes to `GITHUB_STEP_SUMMARY`. For grading a saved run on another machine: `MUSTFAIL_SOURCE_ROOT`.
 
 Files in the output folder, each written by one step:
 

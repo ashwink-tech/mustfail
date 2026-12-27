@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **`mustfail upload --send-fixes`** (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each
+  decorative or weak test, so mustfail cloud can open a pull request with them. Off by default: suggested fix code still
+  stays on the machine that ran the tests unless you ask for this.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail

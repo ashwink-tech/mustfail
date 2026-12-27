@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons, and a random id of the run (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
+**Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons, and a random id of the run (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out). Suggested fix code stays on your machine unless you pass [`--send-fixes`](#fix-pull-requests).
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets. mustfail stops when your `baseURL` is not local, or when the baseline shows your tests saving to an address that is not, unless you pass `--allow-remote`. It knows a save by its shape (see [Limits today](#limits-today)), so a remote `POST` that answers 200 on a plain path gets past that check.
 
@@ -195,6 +195,12 @@ To send runs to a mustfail cloud dashboard, add `npx mustfail upload` after the 
 If an upload times out, it is safe to run `mustfail upload` again: the dashboard stores each run once.
 
 A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on your main branch, and grade only what changed on pull requests.
+
+### Fix pull requests
+
+`npx mustfail upload --send-fixes` (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each decorative or weak test, so that mustfail cloud can show the change and open a pull request with it in your GitHub repository. It is off by default, because this is code: the lines it changes in your test files, and values your page showed, such as a name or a total. Do not turn it on where tests show real people's data.
+
+Only files that git has exactly as they are on disk are sent. Fixes that need your judgment are left out, as in `mustfail fix`.
 
 ### On pull requests
 
