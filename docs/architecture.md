@@ -55,6 +55,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `shim.js`, `shim.mjs`, `fixture.js`, `expect-wrap.js` | Record traffic and assertions; apply faults |
 | | `api-calls.js` | The same for calls made with Playwright's `request` |
 | | `responses.js` | What a response's shape leaves out: rows far down a list, and which calls saved a record |
+| | `sent.js` | What a test checks of the requests its page sent; hands those assertions wrong values |
 | | `reporter.js` | Writes one row per run |
 
 "Pure" modules work on data they are given: no files, programs or requests. (`grade.js` asks `call-site.js` for a helper's name.) That is why a saved run can be graded again without a browser.
@@ -97,6 +98,8 @@ Each with what it costs.
 **Hook at load time, not a wrapper API.** Imports of `@playwright/test` are redirected, so tests need no edits. *Cost:* two hooks to maintain (CommonJS and ES modules), a need for Node 20.6 with ES modules, and a dependence on how Playwright loads files. CI runs six Playwright versions for this reason.
 
 **Fail responses in the browser, not in the app.** `context.route` needs nothing from the backend and touches no data. *Cost:* data fetched on the server (SSR) never reaches the browser, so tests of it cannot be graded. Tests that only call an API need a second way in (`api-calls.js`).
+
+**A wrong request is shown to the assertion, never sent.** To see whether a test notices that the page sent something wrong, mustfail hands Playwright's own matcher a changed copy of what the test read from the request. The request goes out as the page made it, and nothing else in the test (a click, a mock, a cleanup) gets the copy, so no wrong value can save or delete a record. *Cost:* it only follows values the test reads with `postData()` or `postDataJSON()` straight into an assertion. Checks it cannot follow stay "request check".
 
 **One Playwright call for all faults, with `repeatEach`.** Each repeat of a test is one fault. Starting Playwright per fault would start the web server, logins and browsers each time. *Cost:* anything that changes which repeat runs where breaks the plan. That is why retries and the repeat count are set on every project, and `--shard` is refused.
 

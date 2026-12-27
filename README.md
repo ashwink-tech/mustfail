@@ -45,8 +45,8 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 | **Decorative** | Passed a run where every API call returned 500, or ran no assertion. If the app is meant to work in an outage, see [`@survives-outage`](#extras-with-a-mustfail-cloud-plan) |
 | **Weak** | Failed that run, but passed when mustfail changed its own data or failed its own write (a create, update, delete or save returned 500 and nothing it checks noticed) |
 | **No data check** | Fails when the page can't load, but none of its assertions ties to a server value, and it stayed green when mustfail changed or emptied its data. Fine for browser-only behaviour like form rules or date pickers; a gap if you meant the test to verify data |
-| **Strong** | An assertion failed when mustfail changed a value the test displays, emptied its list, flipped the true/false fields in its rows, or failed its write. Marked "via a helper" when the only failing assertion sits in a setup helper (`createX`, `waitForX`) rather than the test or a check helper (`expectX`, `verifyX`) |
-| **Request check** | Its real check reads the request the page sent (`request.postData()`, `postDataJSON()`), and no server fault can change that. Tests with other grades that also check their request say so in their reason |
+| **Strong** | An assertion failed when mustfail changed a value the test displays, emptied its list, flipped the true/false fields in its rows, or failed its write, or when the values the page sent were wrong. Marked "via a helper" when the only failing assertion sits in a setup helper (`createX`, `waitForX`) rather than the test or a check helper (`expectX`, `verifyX`) |
+| **Request check** | Its real check reads the request the page sent, in a way mustfail could not test (see [Requests the page sends](#requests-the-page-sends)). Tests with other grades that also check their request say so in their reason |
 | **Write-gated** | Stops when its own write fails, but only because a click or wait timed out. It waits for the save, and no assertion checks the result. If that write is only setup, the grade tells you little about what the test is for |
 | **Unproven** | Needs the data (fails when it's gone), but no assertion mustfail can read ties to its values, and changing them didn't make it fail |
 | **Not measurable** | Fails or flakes without faults, is marked `test.fail()` (a known open bug), makes no API calls in the browser, checks data it mocks itself, mocks a 4xx/5xx itself, or its key fault runs broke in setup for a reason the fault can't explain (see below) |
@@ -254,6 +254,28 @@ What it leaves alone:
 
 A test that reads a record, changes one field and sends the whole record back will send the wrong values. A record deleted by a number mustfail cannot tell is a name (a field called `position`, used only in `afterAll`) can still be the wrong one, and a test whose own delete is held back leaves its record behind. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
 
+## Requests the page sends
+
+Some tests check what the page sent, not what came back:
+
+```ts
+const [req] = await Promise.all([page.waitForRequest('**/api/tasks'), page.getByRole('button', { name: 'Add' }).click()]);
+expect(req.postDataJSON()).toEqual({ title: 'Buy milk' });   // strong: a wrong title fails it
+expect(req.postDataJSON().title).toBeTruthy();               // weak: any title passes
+```
+
+Such a test gets one more run, in which its assertions are handed wrong values in place of the ones the page sent. If one fails, the test is strong. If the test stays green, and has no other check that may be about the request, it is weak.
+
+**The request itself is never changed.** It reaches your server, or your mock, as the page made it. Only Playwright's own matcher sees the wrong values, so no click, later call or cleanup can use one.
+
+mustfail follows a body read with `postDataJSON()` or `postData()`: the whole of it, a part, or a field read right in the assertion, also through `expect.poll` and in a list the test collects. These stay "request check", or keep the grade they have:
+
+- a field stored in a variable and checked after an `await`, or one taken from `JSON.parse(req.postData())`
+- anything inside `toPass()`, where a wrong value would repeat the steps in it
+- a request picked out by its body, as in `page.waitForRequest(r => r.postDataJSON().title === title)`: that may be the check itself
+- `.not` and custom matchers
+- a request's URL, query and headers, file uploads, and `postDataBuffer()`
+
 ## Limits today
 
 - **A page that deletes by a number mustfail cannot tell is a name can delete the wrong record.** Fault runs change numbers a test checks. Ids stay as they are, and a field called `number`, `code`, `reference` or `orderNo` gets a number no record has. A row the page deletes by a field called `position`, say, can still be another one. One more reason to use a disposable environment.
@@ -263,7 +285,7 @@ A test that reads a record, changes one field and sends the whole record back wi
 - **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. A create that answers 200 on a plain path (`POST /orders`) counts too when the baseline shows the page's list without the record before the call and with it after. When the page doesn't read its list again, mustfail still fails that call once, but a test that stays green then doesn't get "weak".
 - **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, or `module.registerHooks` from Node 26 on). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
 - **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`, unless you turn on [`--experimental api-tests`](#api-tests-experimental). A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
-- **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
+- **mustfail never changes a request your app sends.** It tests a check of one by what the assertion is given, and can't follow every way of writing it (see [Requests the page sends](#requests-the-page-sends)).
 - **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. A checkbox or button outside a list is matched by name: "Email notifications" and the field `emailNotifications`, or `notifications.email`. Only that field is flipped, and never in a test whose page saves or deletes anything, cleanup included, because the page could send the wrong value back. If a page that saved nothing before tries to save in such a run (a test that turns the setting on when it is off), mustfail stops that save. A test that stays green then keeps its grade, with a note. Booleans whose name matches nothing stay as they are.
 - **mustfail reads every field of a list's first five rows, and less of the rows after them.** A row further down is linked when your assertion or its locator holds a text only that row has, such as an invoice number. Whole numbers in those rows are not linked: among hundreds of rows they match by accident.
 - **A strong grade means some assertion failed.** It doesn't tell you the one you care about did. When the only failing assertion sits in a helper whose name has no check verb (`createMetric`, `waitForTile`, as opposed to `expectRow` or `verifyTotal`), mustfail marks the grade "strong (via a helper)" and names the helper. That's often a page object checking the setup it just did, while the test's own check is a count or a boolean mustfail can't see. mustfail tells helpers apart by name only.
