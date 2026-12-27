@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons, and a random id of the run (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
+**Network:** without an upload key, `mustfail run` makes no calls of its own. (`mustfail prove` makes one, to the address you give it, to see that your app is up.) With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons, and a random id of the run (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out).
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets. mustfail stops when your `baseURL` is not local, or when the baseline shows your tests saving to an address that is not, unless you pass `--allow-remote`. It knows a save by its shape (see [Limits today](#limits-today)), so a remote `POST` that answers 200 on a plain path gets past that check.
 
@@ -125,6 +125,8 @@ npx mustfail run [options] [-- <extra playwright test args>]
       --fail-on <grades>     Exit with code 1 if any test gets one of these grades, e.g. decorative,weak,
                              or if one got weaker than its saved grade: weaker
       --grades <file>        The saved grades file (default: mustfail-grades.json)
+      --before <url>         prove: the address of the app without your change
+      --require-proof        prove: exit with code 1 unless a test fails without the change and passes with it
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
       --no-summary           In GitHub Actions, do not add the grades to the run's summary page
       --yes                  Skip the confirmation prompt
@@ -137,8 +139,8 @@ npx mustfail run [options] [-- <extra playwright test args>]
 Exit codes:
 
 - **0:** the run finished, whatever the grades, unless `--fail-on` matched
-- **1:** `--fail-on` matched, or mustfail crashed
-- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a remote target without `--allow-remote`, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
+- **1:** `--fail-on` matched, `--require-proof` found no proof, or mustfail crashed
+- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a remote target without `--allow-remote`, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`, no app at `--before`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
 
@@ -212,6 +214,37 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on y
 - It grades whole files, not single tests, since a changed hook or constant can affect any test in its file.
 - When no spec file changed, it grades nothing and exits 0. A change to the app alone selects no tests: mustfail grades tests, so keep the scheduled full run.
 - A change to the Playwright config or a setup project can affect every test. mustfail says so and doesn't grade the rest.
+
+### Prove that a fix's tests fail without the fix
+
+A test written along with a bug fix can agree with the bug: it passes with the fix, and it would have passed before. `mustfail prove` runs the spec files your branch changed against a copy of the app without the change, then against the app with it:
+
+```bash
+git worktree add ../before "$(git merge-base origin/main HEAD)"
+(cd ../before && npm ci && PORT=4000 npm start) &    # however your app starts, on another port
+npx mustfail prove --before http://localhost:4000
+```
+
+```
+mustfail prove: 1 fails without the change · 1 passes without it too · 0 not judged
+
+FAILS WITHOUT THE CHANGE: passes with it, so it can tell the two apart
+  cart.spec.ts:4  total is right
+      A check failed on the app without the change at cart.spec.ts:7: Error: expect(locator).toHaveText(expected) failed
+
+PASSES WITHOUT THE CHANGE TOO: new or edited, and does not prove the fix
+  cart.spec.ts:9  total is shown
+      Passes on the app without the change too.
+```
+
+- **It suits bug fixes and changed behaviour.** A test for a brand new page always fails on the old app, whatever it checks. A branch that only tidies up its tests has nothing to prove, so passing on both is right there.
+- `--require-proof` exits with 1 unless at least one test fails without the change and passes with it, and with 2 when no new or edited test could be judged. Without it, `prove` lists and exits 0.
+- mustfail puts `--before` in place of the `baseURL` in your config. A test that goes to a full address (`page.goto('http://localhost:3000/cart')`) stays on the same copy, so it is not judged. mustfail can't see the address of a call made through `request.newContext()`.
+- If the bug was in the backend, the old copy needs the old backend too. mustfail tells you when both copies used the same local server.
+- Each test runs twice on each copy, with its real creates, updates and deletes. One that passes only some of the time is not judged.
+- It judges the tests whose own lines the branch wrote or edited, and counts the rest of the file. A new row in a table of cases that a loop turns into tests counts as the rest, unless it fails without the change.
+- It finds the branch's base as `--changed` does. Name another with `--changed <branch or commit>`.
+- The results are also in `.mustfail/proof.json`. Grades and `report.json` stay as they were.
 
 ### Adopt it without fixing the backlog first
 
@@ -294,6 +327,7 @@ npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-
 node test/e2e-paid.js      # the @survives-outage tag with and without a plan, on examples/rates
 node test/e2e-api.js       # API tests with --experimental api-tests, on examples/api
 node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
+node test/e2e-prove.js     # prove, with a fixed and an unfixed copy of the cart app (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions
 ```

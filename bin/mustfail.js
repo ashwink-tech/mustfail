@@ -2,6 +2,7 @@
 'use strict';
 const { parseArgs, HELP } = require('../lib/cli/args');
 const { runCommand } = require('../lib/cli/run');
+const { runProve } = require('../lib/cli/prove');
 const { runFix, runSave, runUpload } = require('../lib/cli/commands');
 const { Stop, fail } = require('../lib/cli/stop');
 
@@ -10,6 +11,7 @@ const COMMANDS = {
   version: () => console.log(require('../package.json').version),
   run: runCommand,
   fix: runFix,
+  prove: runProve,
   save: runSave,
   upload: runUpload,
 };

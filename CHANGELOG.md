@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`mustfail prove --before <url>` shows whether a bug fix's tests fail without the fix.** A test written after the fix can
+  agree with the bug: it passes with the fix and without it. `prove` runs the spec files a branch changed against a copy of
+  the app without the change, which you start, and then against the app with it. It lists the new and edited tests that
+  pass on both. `--require-proof` exits with 1 unless at least one test fails without the change.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail

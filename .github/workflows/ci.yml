@@ -62,6 +62,9 @@ jobs:
       # --changed, save and --fail-on weaker, in a git repository of their own.
       - run: node test/e2e-pr.js
       - run: node test/e2e-pr.js --esm
+      # prove: a fix's tests against the app with and without it.
+      - run: node test/e2e-prove.js
+      - run: node test/e2e-prove.js --esm
       # The @survives-outage tag, with and without a mustfail cloud plan (a stand-in server).
       - run: node test/e2e-paid.js
       # API tests, which open no browser (--experimental api-tests).
