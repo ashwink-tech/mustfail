@@ -64,6 +64,8 @@ jobs:
       - run: node test/e2e-pr.js --esm
       # The @survives-outage tag, with and without a mustfail cloud plan (a stand-in server).
       - run: node test/e2e-paid.js
+      # A setting shown as a checkbox, a row far down a list, a save that answers 200.
+      - run: node test/e2e-shop.js
       # API tests, which open no browser (--experimental api-tests).
       - run: node test/e2e-api.js
       - run: node test/e2e-setup.js

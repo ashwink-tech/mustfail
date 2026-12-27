@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+'use strict';
+// Checks that are hard to trace to a response, end to end on examples/shop: a setting shown as a checkbox, a row far
+// down a long list, and an order saved by a POST that answers 200. Uses examples/cart's node_modules.
+const fs = require('fs');
+const path = require('path');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIR = path.join(ROOT, 'examples', 'shop');
+const nm = path.join(DIR, 'node_modules');
+if (!fs.existsSync(nm)) fs.symlinkSync(path.join(ROOT, 'examples', 'cart', 'node_modules'), nm, 'junction');
+
+const WANT = {
+  'email notifications are on': ['strong', /true\/false field `emailNotifications` flipped/],
+  'export is available': ['strong', /true\/false field `features\.export\.enabled` flipped/],
+  'compact view is on': ['no data check', /none of its assertions check a value from the server/], // the page's own checkbox
+  'invoice 48 is listed': ['strong', /`invoices\[\*\]\.number` changed/],
+  'invoice 52 has its total': ['strong', /`invoices\[\*\]\.total` changed/],
+  'an order is sent': ['weak', /its own write failed \(POST \/api\/orders returned 500\)/],
+  'a search runs': ['no data check', /./], // a POST too, but one that saves nothing
+};
+const t0 = Date.now();
+const report = path.join(DIR, '.mustfail', 'report.json');
+fs.rmSync(report, { force: true });
+const run = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'mustfail.js'), 'run', '--yes'], { cwd: DIR, encoding: 'utf8', timeout: 5 * 60 * 1000 });
+assert.equal(run.status, 0, run.stdout + run.stderr);
+const { results } = JSON.parse(fs.readFileSync(report, 'utf8'));
+assert.deepEqual(Object.fromEntries(results.map(r => [r.title, r.grade])), Object.fromEntries(Object.entries(WANT).map(([k, [g]]) => [k, g])), JSON.stringify(results, null, 1));
+for (const r of results) assert.match(r.reason, WANT[r.title][1], r.title);
+console.log(`ok   settings, long lists and saves (${Math.round((Date.now() - t0) / 1000)} s)`);

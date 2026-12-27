@@ -54,6 +54,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | worker | `register.js`, `register-esm.mjs`, `esm-hooks.mjs`, `hook-scope.js` | Give the user's files mustfail's `@playwright/test` |
 | | `shim.js`, `shim.mjs`, `fixture.js`, `expect-wrap.js` | Record traffic and assertions; apply faults |
 | | `api-calls.js` | The same for calls made with Playwright's `request` |
+| | `responses.js` | What a response's shape leaves out: rows far down a list, and which calls saved a record |
 | | `reporter.js` | Writes one row per run |
 
 "Pure" modules work on data they are given: no files, programs or requests. (`grade.js` asks `call-site.js` for a helper's name.) That is why a saved run can be graded again without a browser.
@@ -112,5 +113,5 @@ Each with what it costs.
 ## Known weak spots
 
 - `fixture.js` holds both the recorder and the fault injector. They change for different reasons, but share the context hook and the endpoint rules. Split it when one of them next needs real work.
-- What counts as a save, a login or telemetry is a set of name patterns in `shared.js`. They will be wrong for some APIs, and users cannot correct them yet.
+- What counts as a save, a login or telemetry is a set of name patterns in `shared.js`. They will be wrong for some APIs, and users cannot correct them yet. A save they miss is still found when the baseline sees the record it made (`responses.js`).
 - API tests have a planner and a grader of their own, checked so far only on `examples/api`. The rules they share with browser tests are in `runs.js` and `grades.js`; keep it that way.
