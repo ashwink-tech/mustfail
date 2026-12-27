@@ -13,7 +13,7 @@ const FILES = ['bin/mustfail.js', ...listed('lib')];
 // Loaded inside the user's Playwright processes, not by the mustfail command.
 const WORKER = ['register.js', 'register-esm.mjs', 'esm-hooks.mjs', 'hook-scope.js', 'shim.js', 'shim.mjs', 'fixture.js', 'api-calls.js', 'expect-wrap.js', 'responses.js', 'sent.js', 'reporter.js'].map(f => `lib/${f}`);
 // Decides grades. Works on data it is given, so a saved run can be graded again anywhere.
-const PURE = ['shared.js', 'grades.js', 'runs.js', 'plan.js', 'api-plan.js', 'evidence.js', 'grade.js', 'api-grade.js', 'lost.js', 'confirm.js', 'compare.js', 'target.js', 'colour.js'].map(f => `lib/${f}`);
+const PURE = ['shared.js', 'grades.js', 'runs.js', 'plan.js', 'api-plan.js', 'evidence.js', 'grade.js', 'api-grade.js', 'lost.js', 'confirm.js', 'compare.js', 'target.js', 'colour.js', 'mocks.js'].map(f => `lib/${f}`);
 const layerOf = f => (f.startsWith('bin/') ? 'bin' : f.startsWith('lib/cli/') ? 'cli' : WORKER.includes(f) ? 'worker' : 'core');
 const MAY_USE = { bin: ['cli'], cli: ['cli', 'core'], core: ['core'], worker: ['worker'] };
 

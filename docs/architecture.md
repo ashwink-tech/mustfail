@@ -46,6 +46,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `api-plan.js`, `api-grade.js` | The same two jobs for tests that only call an API (`--experimental api-tests`) |
 | | `lost.js`, `confirm.js` | Which runs to retry or repeat, and how to merge them |
 | | `compare.js`, `target.js`, `shared.js` | Changes since the last run; what counts as local; endpoints and response shapes |
+| | `mocks.js` | Mocks that differ from what the real API sent in the same run |
 | | `colour.js` | Red and green, or plain text where a terminal cannot or should not show them |
 | core | `call-site.js`, `suggest.js`, `fix.js` | Read the user's test files; only `fix.js` writes them |
 | | `report.js`, `summary.js`, `saved.js` | The report; the GitHub Actions summary page; the saved grades file |
@@ -104,6 +105,8 @@ Each with what it costs.
 **One Playwright call for all faults, with `repeatEach`.** Each repeat of a test is one fault. Starting Playwright per fault would start the web server, logins and browsers each time. *Cost:* anything that changes which repeat runs where breaks the plan. That is why retries and the repeat count are set on every project, and `--shard` is refused.
 
 **Files between the phases, not a server.** Every phase can be read, kept and graded again. *Cost:* files of many megabytes on large suites, and response samples on disk, hence the `.gitignore` in the output folder.
+
+**Stale mocks are found in what the baseline saw.** Mocks are compared with responses the user's own tests got from the server, so the check sends no request and cannot change data. *Cost:* an endpoint every test mocks has nothing to compare with, and the report says so.
 
 **The weaker result counts.** When two runs of the same fault disagree, the lower grade stands. *Cost:* a test with a race in it can be graded below what it deserves. The note says so.
 

@@ -34,6 +34,13 @@ Grades can change in both directions, so a run with `--fail-on weaker` may repor
 - A text the page shows is no longer taken for a check of the request because the same text was sent. Such a test could
   come out "request check" instead of decorative, weak or "no data check".
 
+## Unreleased
+
+- **Mocks that no longer match the API are listed.** When one test mocks a call (`page.route`, a HAR file) and another test
+  in the same run lets it reach the server, mustfail compares the two answers and lists each field that only the mock has,
+  or that has another type there. The app and its mock can agree on a field the API never sends, and then the tests pass
+  while the real page is broken. mustfail sends no request for this, changes no grade, and names fields without their values.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail
