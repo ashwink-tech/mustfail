@@ -73,6 +73,11 @@ async function main() {
     assert.match(strict.reason, /, while the page threw an uncaught error\.$/);
     assert.ok(strict.pageError && !strict.reason.includes(strict.pageError), JSON.stringify(strict));
     assert.ok(!r.results.some(x => x !== strict && x.pageError), 'the page with a fallback throws nothing');
+    // That page is listed as a bug of the app, with the call that failed; the page with a fallback is not.
+    const { breaks } = JSON.parse(fs.readFileSync(path.join(DIR, '.mustfail', 'plan', 'report.json'), 'utf8'));
+    assert.ok(breaks.length && breaks.every(b => b.page === '/strict' && b.tests[0].title === strict.title), JSON.stringify(breaks));
+    assert.deepEqual(breaks.find(b => b.error === strict.pageError).when, ['GET /api/rates returned 500'], JSON.stringify(breaks));
+    assert.match(r.out, /PAGES THAT BREAK WHEN AN API CALL FAILS/);
     const alert = r.results.find(x => x.title === 'an alert is queued');
     assert.ok(alert.notes.some(n => /Stayed green when POST \/api\/alerts returned 500, which its tag allows/.test(n)), JSON.stringify(alert));
   }), step('after a trial the tag is not used, and the reason is shown', async () => {

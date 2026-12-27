@@ -64,8 +64,9 @@ test('a checkbox assertion records its row\'s text; run-together cells also get 
   // isLocator needs evaluateAll and page().
   await expect(locator([box])).toBeChecked();
   assert.deepEqual(seen[0], { texts: ['Review PRlowDone', 'Review PR\nlow\nDone'], m: 'toBeChecked', k: undefined });
+  const at = seen.length;
   await expect(locator([el({ value: 'typed' })])).toHaveText();
-  assert.deepEqual(seen[1].texts, ['typed'], 'an input reports its value');
+  assert.deepEqual(seen[at].texts, ['typed'], 'an input reports its value');
 });
 
 test('a count of rows that are there is recorded; toHaveCount(0) checks something is gone and is not', async () => {

@@ -10,6 +10,10 @@ const REPORT = { meta: { when: '2026-12-06 01:00 UTC', playwright: '1.62.0', sec
   results: [{ key: 'chromium › a.spec.ts › t', title: 't', file: 'a.spec.ts', line: 3, grade: 'decorative', reason: 'r', notes: ['n'],
     suggestions: [{ kind: 'add-check', why: "The page showed 'Asha Rao'", code: "await expect(page.locator('#user')).toHaveText('Asha Rao');", edits: [] }] }] };
 
+test('trim: the expected values a branch changed stay on this machine', () => {
+  assert.deepEqual(trim({ ...REPORT, expectedChanges: [{ file: 'a.spec.ts', line: 4, test: 't', before: "toHaveText('1')", after: "toHaveText('2')" }] }), trim(REPORT));
+});
+
 test('trim: names, grades and suggestion kinds only, never suggestion code or values', () => {
   const t = trim(REPORT);
   assert.deepEqual(t.results[0], { key: 'chromium › a.spec.ts › t', title: 't', file: 'a.spec.ts', line: 3, project: null, grade: 'decorative', reason: 'r', notes: ['n'], suggestions: ['add-check'] });
