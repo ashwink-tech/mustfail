@@ -8,6 +8,22 @@
   again for a call that never ends, such as long polling) and reads the page after that. What arrives late is used for
   suggestions only: grades do not change.
 
+## Unreleased (checkboxes, long lists and saves graded more accurately)
+
+Grades can change in both directions, so a run with `--fail-on weaker` may report a test that did not change.
+
+- **A checkbox, switch or button outside a list can come out strong.** A test that checks a setting is on was "no data
+  check": a true/false has no text to match. mustfail now matches the control's label to the field's name ("Email
+  notifications" and `emailNotifications`) and flips that one field. It does so only when the page saves and deletes
+  nothing during the test and its cleanup, and staying green lowers no grade. Each test can get one more run.
+- **Rows far down a long list are linked by any text only they have**, such as an invoice number or a customer, not
+  only by a field called `name` or `title`. A decimal the same assertion read, such as the row's total, is linked too.
+  Whole numbers are not, since one can be what a page deletes the record by.
+- **A save that does not look like one is recognised by what it did.** `POST /orders` answered with 200 counts as a save
+  when the page's list lacks the record before the call and holds it after. A test that stays green when that call fails
+  is "weak" now. mustfail also stops before the fault runs when such a save goes to an address that is not local.
+- A row that only moved down a list is no longer taken for one the test created.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail
