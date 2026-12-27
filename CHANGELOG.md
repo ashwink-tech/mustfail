@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`mustfail fix` could put a check in the wrong test.** It found a test by its line number, so when a test was added or
+  removed higher up in the file after the run, the check meant for one test was added to another, and reported as applied.
+  A rewritten line could go wrong the same way when several tests have the same assertion. Now each fix knows which version
+  of the file it was made for. In a file that changed since, a fix is applied only when its line is still in its place and
+  no other line is like it; the rest are listed, and running mustfail again brings them back. A file you save while mustfail
+  is running gets no automatic fixes from that run.
+
 ## 0.1.0-alpha.56 (more tests graded, and `mustfail prove`)
 
 **A build that passed may fail after this update, with no change to your tests.** Grades can go up or down, for two reasons:

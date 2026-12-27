@@ -68,8 +68,8 @@ UNPROVEN: Notices an outage; nothing more could be tested
         + await expect(page.getByRole('listitem').first()).toContainText('Beans');
 ```
 
-Paste the change, or let `npx mustfail fix` apply the ones that need no judgment (it rewrites a line only if
-it still reads as it did during the run, and lists the rest for you), then run mustfail again to see
+Paste the change, or let `npx mustfail fix` apply the ones that need no judgment (it changes a test only while
+it can tell it is the one that ran: after you edit the file, run mustfail again first; it lists the rest for you), then run mustfail again to see
 whether the test is now strong. Suggestions never change a grade.
 They name an element only when it has a test id or an id. The "check the save" snippet uses `page`, so
 change it to your page object's page where needed. `examples/cart-fixed` is the cart example with every
