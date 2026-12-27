@@ -55,6 +55,13 @@ Grades can change in both directions, so a run with `--fail-on weaker` may repor
   the app without the change, which you start, and then against the app with it. It lists the new and edited tests that
   pass on both. `--require-proof` exits with 1 unless at least one test fails without the change.
 
+## Unreleased
+
+- **`--changed` warns when the branch changed the answer a test expects.** A test edited from `toHaveText('42')` to
+  `toHaveText('43')` keeps its grade, so nothing showed it. The log and the GitHub Actions summary now list each existing
+  assertion whose expected value the branch changed, with the old and the new one. It never fails the run, and
+  `mustfail upload` does not send the values.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail

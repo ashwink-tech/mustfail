@@ -248,6 +248,17 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on y
 - When no spec file changed, it grades nothing and exits 0. A change to the app alone selects no tests: mustfail grades tests, so keep the scheduled full run.
 - A change to the Playwright config or a setup project can affect every test. mustfail says so and doesn't grade the rest.
 
+**Changed expected values.** When a test fails, the quick way out is to change the answer it expects. Its grade doesn't show that: a test changed from 42 to 43 still catches a wrong value, so it stays strong. `--changed` therefore lists each existing assertion whose expected value the branch changed:
+
+```
+Warning: this branch changed the expected value of 1 assertion. Check that the new answer is right, and not only what the app shows now. This does not fail the run.
+  cart.spec.ts:12  total is right
+      - expect(page.locator('#total')).toHaveText('42.00')
+      + expect(page.locator('#total')).toHaveText('43.00')
+```
+
+It is a warning only, since most such edits are right. The [GitHub Actions summary](#extras-with-a-mustfail-cloud-plan) shows the same list. The values stay in the log, the summary and `report.json`; `mustfail upload` doesn't send them. mustfail reads the spec files and the helpers whose assertions ran, and follows a constant declared in the same file. It doesn't see values kept in another file, in a table the test loops over, or in snapshot files.
+
 ### Prove that a fix's tests fail without the fix
 
 A test written along with a bug fix can agree with the bug: it passes with the fix, and it would have passed before. `mustfail prove` runs the spec files your branch changed against a copy of the app without the change, then against the app with it:

@@ -75,3 +75,10 @@ test('a huge run stays under the 1 MiB GitHub allows a step', t => {
   assert.match(writeSummary(r, { env }), /no room left/);
   assert.equal(fs.statSync(file).size, 1024 * 1024 - 10);
 });
+
+test('changed expected values are listed as a warning, and leave the verdict as it is', () => {
+  const r = { ...report([res('a', 'strong')]), expectedChanges: [{ file: 'a.spec.ts', line: 3, test: 'a <b>', before: "expect(x).toBe('<1>')", after: "expect(x).toBe('2')" }] };
+  const md = summaryMarkdown(r, { env: {}, failOn: ['weak'] });
+  assert.match(md, /^## mustfail: ✅ no test at a grade that fails the run · ⚠️ 1 expected value changed\n/);
+  assert.match(md, /a &lt;b&gt;<br><code>a\.spec\.ts:3<\/code><\/td><td><code>expect\(x\)\.toBe\('&lt;1&gt;'\)<\/code><\/td><td><code>expect\(x\)\.toBe\('2'\)/);
+});
