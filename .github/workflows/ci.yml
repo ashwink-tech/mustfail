@@ -62,11 +62,18 @@ jobs:
       # --changed, save and --fail-on weaker, in a git repository of their own.
       - run: node test/e2e-pr.js
       - run: node test/e2e-pr.js --esm
+      # prove: a fix's tests against the app with and without it.
+      - run: node test/e2e-prove.js
+      - run: node test/e2e-prove.js --esm
       # The @survives-outage tag, with and without a mustfail cloud plan (a stand-in server).
       - run: node test/e2e-paid.js
+      # A setting shown as a checkbox, a row far down a list, a save that answers 200.
+      - run: node test/e2e-shop.js
       # API tests, which open no browser (--experimental api-tests).
       - run: node test/e2e-api.js
       - run: node test/e2e-setup.js
+      # Mocks compared with what the real API sent.
+      - run: node test/e2e-mocks.js
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

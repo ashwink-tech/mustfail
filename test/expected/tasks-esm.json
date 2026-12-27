@@ -3,7 +3,7 @@
   "tasks.spec.ts › clears the input after adding": "decorative",
   "tasks.spec.ts › every row is Open or Done (passes on an empty list)": "decorative",
   "tasks.spec.ts › serial second: heading only": "decorative",
-  "tasks.spec.ts › save sends the typed title (asserts the request body only)": "request check",
+  "tasks.spec.ts › save sends the typed title (asserts the request body only)": "strong",
   "tasks.spec.ts › no error banner": "no data check",
   "tasks.spec.ts › rows appear (poll)": "unproven",
   "tasks.spec.ts › ticking a checkbox ticks it (browser only)": "unproven",
@@ -32,5 +32,8 @@
   "tasks.spec.ts › adds a uniquely named task, waits for the save, reloads and finds it": "strong",
   "tasks.spec.ts › adding a task list is not empty after adding (setup helper checks the row)": "strong (via a helper)",
   "tasks.spec.ts › done state shown as a ticked checkbox (true/false from the server)": "strong",
-  "tasks.spec.ts › heading of a page whose API has not answered yet": "decorative"
+  "tasks.spec.ts › heading of a page whose API has not answered yet": "decorative",
+  "tasks.spec.ts › save sends a title (any title will do)": "weak",
+  "tasks.spec.ts › picks out the save by its title, then checks the page": "write-gated",
+  "tasks.spec.ts › mocked save: sends the typed title": "strong"
 }

@@ -55,8 +55,8 @@ test('baseline: a call still open when the test ends is kept; an answered, cance
   const page = new EventEmitter();
   const rec = recorder(testInfo);
   rec.watch(page);
-  const send = (path, type = 'fetch') => {
-    const req = { resourceType: () => type, method: () => 'GET', url: () => 'http://app.test' + path, postData: () => null };
+  const send = (path, type = 'fetch', method = 'GET') => {
+    const req = { resourceType: () => type, method: () => method, url: () => 'http://app.test' + path, postData: () => null };
     page.emit('request', req);
     return req;
   };
@@ -71,7 +71,9 @@ test('baseline: a call still open when the test ends is kept; an answered, cance
   answer(late);                      // too late to have mattered to the test
   page.emit('requestfailed', open);  // the page closing
   send('/api/teardown');
+  send('/api/teardown', 'fetch', 'DELETE');
   await rec.finish();
   assert.deepEqual(saved.endpoints.map(e => e.key), ['GET http://app.test/api/answered']);
   assert.deepEqual(saved.unanswered, ['GET http://app.test/api/open', 'GET http://app.test/api/late']);
+  assert.equal(saved.cleanupSaves, true, 'a cleanup through the page is known, though not recorded as the test\'s');
 });

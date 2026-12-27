@@ -34,7 +34,7 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 
 **Requirements:** Node 20 or newer (20.6+ for ES-module projects) and `@playwright/test` 1.50 or newer. mustfail has no dependencies.
 
-**Network:** without an upload key, `mustfail run` makes no calls of its own. With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons, and a random id of the run (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out). Suggested fix code stays on your machine unless you pass [`--send-fixes`](#fix-pull-requests).
+**Network:** without an upload key, `mustfail run` makes no calls of its own. (`mustfail prove` makes one, to the address you give it, to see that your app is up.) With one set, it may ask mustfail cloud whether your plan includes the [paid extras](#extras-with-a-mustfail-cloud-plan); that request holds the key and nothing else. `run` changes responses on their way from your app to the browser, through Playwright, and writes its report to a local folder. Only `mustfail upload`, when you call it, sends the report's test names, grades and reasons, and a random id of the run (never response samples) to the server you name, with the name of whoever last changed each test by `git blame` (never an email address; `--no-authors` leaves names out). Suggested fix code stays on your machine unless you pass [`--send-fixes`](#fix-pull-requests).
 
 > **Alpha.** Run it against a local or disposable environment. Fault runs repeat your tests' requests, writes included, even the ones no fault targets. mustfail stops when your `baseURL` is not local, or when the baseline shows your tests saving to an address that is not, unless you pass `--allow-remote`. It knows a save by its shape (see [Limits today](#limits-today)), so a remote `POST` that answers 200 on a plain path gets past that check.
 
@@ -45,8 +45,8 @@ mustfail also writes an HTML report to `.mustfail/report.html`. Click a grade to
 | **Decorative** | Passed a run where every API call returned 500, or ran no assertion. If the app is meant to work in an outage, see [`@survives-outage`](#extras-with-a-mustfail-cloud-plan) |
 | **Weak** | Failed that run, but passed when mustfail changed its own data or failed its own write (a create, update, delete or save returned 500 and nothing it checks noticed) |
 | **No data check** | Fails when the page can't load, but none of its assertions ties to a server value, and it stayed green when mustfail changed or emptied its data. Fine for browser-only behaviour like form rules or date pickers; a gap if you meant the test to verify data |
-| **Strong** | An assertion failed when mustfail changed a value the test displays, emptied its list, flipped the true/false fields in its rows, or failed its write. Marked "via a helper" when the only failing assertion sits in a setup helper (`createX`, `waitForX`) rather than the test or a check helper (`expectX`, `verifyX`) |
-| **Request check** | Its real check reads the request the page sent (`request.postData()`, `postDataJSON()`), and no server fault can change that. Tests with other grades that also check their request say so in their reason |
+| **Strong** | An assertion failed when mustfail changed a value the test displays, emptied its list, flipped the true/false fields in its rows, or failed its write, or when the values the page sent were wrong. Marked "via a helper" when the only failing assertion sits in a setup helper (`createX`, `waitForX`) rather than the test or a check helper (`expectX`, `verifyX`) |
+| **Request check** | Its real check reads the request the page sent, in a way mustfail could not test (see [Requests the page sends](#requests-the-page-sends)). Tests with other grades that also check their request say so in their reason |
 | **Write-gated** | Stops when its own write fails, but only because a click or wait timed out. It waits for the save, and no assertion checks the result. If that write is only setup, the grade tells you little about what the test is for |
 | **Unproven** | Needs the data (fails when it's gone), but no assertion mustfail can read ties to its values, and changing them didn't make it fail |
 | **Not measurable** | Fails or flakes without faults, is marked `test.fail()` (a known open bug), makes no API calls in the browser, checks data it mocks itself, mocks a 4xx/5xx itself, or its key fault runs broke in setup for a reason the fault can't explain (see below) |
@@ -95,6 +95,39 @@ Run it again into the same output folder and the new report ends with the tests 
 
 It never changes a grade. Errors the page also throws with no fault are left out. The error text can quote response data, so it stays in the report: `mustfail upload` and the GitHub Actions summary leave it out.
 
+**Pages that break when an API call fails.** The report ends with a list of these, whatever grade the tests got. They are likely bugs in your app, not in your tests:
+
+```
+PAGES THAT BREAK WHEN AN API CALL FAILS (1)
+  /shop: TypeError: Cannot read properties of undefined (reading 'name')
+      when GET /api/products returned 500
+      reached by shop.spec.ts:4  shop opens
+```
+
+It covers calls that returned 500 and lists that came back empty, on pages your tests open. When several calls failed before the page threw, it names them all, since any of them can be the cause. It lists errors nothing caught, so it can't see a page that catches the error and shows nothing, or one that shows an unclear message. In `report.json` the list is `breaks`. It is not uploaded, nor put on the GitHub Actions summary.
+
+### Mocks that no longer match the API
+
+A test that mocks a call passes even when the API has changed since. When one test mocks a call (`page.route`, `routeFromHAR`) and another test in the same run lets it reach the server, mustfail compares the two answers:
+
+```
+STALE MOCKS — A mock does not match what the API sent in this run (grades do not change)
+  GET /api/profile
+      `user.full_name` is in the mock, but in no response the API sent. The API sent `fullName` there, which the mock lacks.
+      `user.visits` is text in the mock and a number in the API's response.
+      mocked in tests/profile.spec.ts:12  shows the name
+      called for real in tests/home.spec.ts:4  greets the user
+```
+
+- **It sends no request of its own.** It reads the answers your tests already got in the baseline, so it can't create, change or delete anything.
+- **Only names and types are compared**, in JSON answers with a status below 400. A mock that leaves fields out is normal and isn't listed.
+- **An endpoint no test calls for real can't be checked.** The report names it. With `--experimental api-tests`, calls from tests that use only `request` count as real ones too.
+- **"The API" is whatever server answered your tests.** A stub server counts as real.
+- **A field the API sends only sometimes can be listed wrongly**, if no answer in this run had it. When rows have a `type`, `kind` or `__typename`, a mock of a kind the API didn't send isn't checked for extra fields.
+- Left out: GraphQL calls with no name or several in one request, JSON-RPC, and answers from a service worker.
+
+`report.json` lists the same under `mocks`. `mustfail upload` doesn't send it.
+
 `report.json` starts with `version`, the shape of the file. It goes up only when a tool that reads the file would get something wrong.
 
 mustfail hooks in at load time. In your own files, imports of `@playwright/test` (and `playwright/test`) resolve to a thin wrapper that adds the fixtures. Playwright runs from the folder you started mustfail in, as `npx playwright test -c <config>` would. mustfail writes nothing to your repo except the output folder (`.mustfail/` by default). The temporary config that wraps yours lives there, and mustfail removes it at the end.
@@ -125,6 +158,8 @@ npx mustfail run [options] [-- <extra playwright test args>]
       --fail-on <grades>     Exit with code 1 if any test gets one of these grades, e.g. decorative,weak,
                              or if one got weaker than its saved grade: weaker
       --grades <file>        The saved grades file (default: mustfail-grades.json)
+      --before <url>         prove: the address of the app without your change
+      --require-proof        prove: exit with code 1 unless a test fails without the change and passes with it
       --no-confirm           Do not repeat the run each strong or write-gated grade rests on
       --no-summary           In GitHub Actions, do not add the grades to the run's summary page
       --yes                  Skip the confirmation prompt
@@ -137,8 +172,8 @@ npx mustfail run [options] [-- <extra playwright test args>]
 Exit codes:
 
 - **0:** the run finished, whatever the grades, unless `--fail-on` matched
-- **1:** `--fail-on` matched, or mustfail crashed
-- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a remote target without `--allow-remote`, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`)
+- **1:** `--fail-on` matched, `--require-proof` found no proof, or mustfail crashed
+- **2:** a usage or setup problem (no config, no `@playwright/test`, no tests listed, no saved grades to compare with, a remote target without `--allow-remote`, `--fail-on` on a run where most tests failed with no fault at all, a git clone too shallow for `--changed`, no app at `--before`)
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
 
@@ -219,6 +254,48 @@ Only files that git has exactly as they are on disk are sent. Fixes that need yo
 - When no spec file changed, it grades nothing and exits 0. A change to the app alone selects no tests: mustfail grades tests, so keep the scheduled full run.
 - A change to the Playwright config or a setup project can affect every test. mustfail says so and doesn't grade the rest.
 
+**Changed expected values.** When a test fails, the quick way out is to change the answer it expects. Its grade doesn't show that: a test changed from 42 to 43 still catches a wrong value, so it stays strong. `--changed` therefore lists each existing assertion whose expected value the branch changed:
+
+```
+Warning: this branch changed the expected value of 1 assertion. Check that the new answer is right, and not only what the app shows now. This does not fail the run.
+  cart.spec.ts:12  total is right
+      - expect(page.locator('#total')).toHaveText('42.00')
+      + expect(page.locator('#total')).toHaveText('43.00')
+```
+
+It is a warning only, since most such edits are right. The [GitHub Actions summary](#extras-with-a-mustfail-cloud-plan) shows the same list. The values stay in the log, the summary and `report.json`; `mustfail upload` doesn't send them. mustfail reads the spec files and the helpers whose assertions ran, and follows a constant declared in the same file. It doesn't see values kept in another file, in a table the test loops over, or in snapshot files.
+
+### Prove that a fix's tests fail without the fix
+
+A test written along with a bug fix can agree with the bug: it passes with the fix, and it would have passed before. `mustfail prove` runs the spec files your branch changed against a copy of the app without the change, then against the app with it:
+
+```bash
+git worktree add ../before "$(git merge-base origin/main HEAD)"
+(cd ../before && npm ci && PORT=4000 npm start) &    # however your app starts, on another port
+npx mustfail prove --before http://localhost:4000
+```
+
+```
+mustfail prove: 1 fails without the change · 1 passes without it too · 0 not judged
+
+FAILS WITHOUT THE CHANGE: passes with it, so it can tell the two apart
+  cart.spec.ts:4  total is right
+      A check failed on the app without the change at cart.spec.ts:7: Error: expect(locator).toHaveText(expected) failed
+
+PASSES WITHOUT THE CHANGE TOO: new or edited, and does not prove the fix
+  cart.spec.ts:9  total is shown
+      Passes on the app without the change too.
+```
+
+- **It suits bug fixes and changed behaviour.** A test for a brand new page always fails on the old app, whatever it checks. A branch that only tidies up its tests has nothing to prove, so passing on both is right there.
+- `--require-proof` exits with 1 unless at least one test fails without the change and passes with it, and with 2 when no new or edited test could be judged. Without it, `prove` lists and exits 0.
+- mustfail puts `--before` in place of the `baseURL` in your config. A test that goes to a full address (`page.goto('http://localhost:3000/cart')`) stays on the same copy, so it is not judged. mustfail can't see the address of a call made through `request.newContext()`.
+- If the bug was in the backend, the old copy needs the old backend too. mustfail tells you when both copies used the same local server.
+- Each test runs twice on each copy, with its real creates, updates and deletes. One that passes only some of the time is not judged.
+- It judges the tests whose own lines the branch wrote or edited, and counts the rest of the file. A new row in a table of cases that a loop turns into tests counts as the rest, unless it fails without the change.
+- It finds the branch's base as `--changed` does. Name another with `--changed <branch or commit>`.
+- The results are also in `.mustfail/proof.json`. Grades and `report.json` stay as they were.
+
 ### Adopt it without fixing the backlog first
 
 Save the grades your tests have today, and fail only when one gets weaker:
@@ -241,24 +318,52 @@ npx mustfail run --experimental api-tests
 
 This grades tests that call your API with Playwright's `request` and open no browser. Without it they come out not measurable.
 
-mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing. When a test deletes a record and reads it again, one run answers the delete as usual but deletes nothing.
+mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing. Some tests get a run more:
+
+- It deletes something and reads anything afterwards: the delete is answered as usual but deletes nothing.
+- The API refuses one of its calls (401, 403, 404, 422): that call answers 500 instead.
+- An answer holds an empty list: a row appears in it.
 
 | Your test | Grade |
 | --- | --- |
 | checks a value that came back | strong |
 | checks only the status code of a call that returns data | no data check |
 | loops over the rows, checking only that each has a title | no data check: it also passes with wrong titles and with no rows |
-| expects a 401, 404 or 422 and checks for it | strong |
-| deletes a record, reads it again and checks that it is gone | strong |
+| expects a 401, 403, 404 or 422 and checks for it, also after creating what it needs | strong |
+| deletes a record, and checks that it is gone or no longer in the list | strong |
+| expects an empty list and checks for it | strong |
 | stays green when its own write fails | weak |
 
 What it leaves alone:
 
 - **Calls outside the test's body.** What `beforeEach`, fixtures and `afterEach` do stays real.
 - **Every id a write returns, and any value a later call takes from a response to name a record**, so cleanup never deletes somebody else's. mustfail knows an id by its name (`id`, `orderId`, `order_id`, `orderid`), and another field by seeing its value in a later path, or in the query or body of a delete. A wrong id, order number, code or reference is one nobody has. Links, tokens, dates and page counts stay too.
+- **A delete after the test's last assertion.** That is the test tidying up, and a note on the test says so.
 - **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
 
 A test that reads a record, changes one field and sends the whole record back will send the wrong values. A record deleted by a number mustfail cannot tell is a name (a field called `position`, used only in `afterAll`) can still be the wrong one, and a test whose own delete is held back leaves its record behind. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
+
+## Requests the page sends
+
+Some tests check what the page sent, not what came back:
+
+```ts
+const [req] = await Promise.all([page.waitForRequest('**/api/tasks'), page.getByRole('button', { name: 'Add' }).click()]);
+expect(req.postDataJSON()).toEqual({ title: 'Buy milk' });   // strong: a wrong title fails it
+expect(req.postDataJSON().title).toBeTruthy();               // weak: any title passes
+```
+
+Such a test gets one more run, in which its assertions are handed wrong values in place of the ones the page sent. If one fails, the test is strong. If the test stays green, and has no other check that may be about the request, it is weak.
+
+**The request itself is never changed.** It reaches your server, or your mock, as the page made it. Only Playwright's own matcher sees the wrong values, so no click, later call or cleanup can use one.
+
+mustfail follows a body read with `postDataJSON()` or `postData()`: the whole of it, a part, or a field read right in the assertion, also through `expect.poll` and in a list the test collects. These come out "request check", or keep the grade they have:
+
+- a text field stored in a variable and checked after an `await` (a number or true/false stored that way isn't recognised), or one taken from `JSON.parse(req.postData())`
+- anything inside `toPass()`, where a wrong value would repeat the steps in it
+- a request picked out by its body, as in `page.waitForRequest(r => r.postDataJSON().title === title)`: that may be the check itself
+- `.not` and custom matchers
+- a request's URL, method, query and headers, whether they are checked before the body or after it, file uploads, and `postDataBuffer()`
 
 ## Limits today
 
@@ -266,12 +371,12 @@ A test that reads a record, changes one field and sends the whole record back wi
 
 - **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
 - **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser the test launches itself (`chromium.launch()`), or, unless you turn on [`--experimental api-tests`](#api-tests-experimental), tests that only call an API. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
-- **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. mustfail still fails a create that answers 200 on a plain path (`POST /orders`) once, but a test that stays green then doesn't get "weak".
+- **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. A create that answers 200 on a plain path (`POST /orders`) counts too when the baseline shows the page's list without the record before the call and with it after. When the page doesn't read its list again, mustfail still fails that call once, but a test that stays green then doesn't get "weak".
 - **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, or `module.registerHooks` from Node 26 on). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
 - **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`, unless you turn on [`--experimental api-tests`](#api-tests-experimental). A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
-- **mustfail can't fault requests.** It changes responses, not what the app sends. It recognises a test that asserts what it sent (graded "request check", or noted in the reason) but can't prove it.
-- **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. Booleans outside lists, or in lists with neither sign, stay as they are.
-- **mustfail reads the first five rows of a list** for matching. A row your test creates far down a long list won't link to its assertion.
+- **mustfail never changes a request your app sends.** It tests a check of one by what the assertion is given, and can't follow every way of writing it (see [Requests the page sends](#requests-the-page-sends)).
+- **mustfail flips booleans only when the test shows signs of reading them.** A test asserting `toBeChecked`, `toBeEnabled` or `toBeDisabled` gets one extra fault that flips the true/false fields in the rows of a list it reads. That happens when its checked text comes from that list, or when a boolean in the list changed between responses. A checkbox or button outside a list is matched by name: "Email notifications" and the field `emailNotifications`, or `notifications.email`. Only that field is flipped, and never in a test whose page saves or deletes anything, cleanup included, because the page could send the wrong value back. If a page that saved nothing before tries to save in such a run (a test that turns the setting on when it is off), mustfail stops that save. A test that stays green then keeps its grade, with a note. Booleans whose name matches nothing stay as they are.
+- **mustfail reads every field of a list's first five rows, and less of the rows after them.** A row further down is linked when your assertion or its locator holds a text only that row has, such as an invoice number. Whole numbers in those rows are not linked: among hundreds of rows they match by accident.
 - **A strong grade means some assertion failed.** It doesn't tell you the one you care about did. When the only failing assertion sits in a helper whose name has no check verb (`createMetric`, `waitForTile`, as opposed to `expectRow` or `verifyTotal`), mustfail marks the grade "strong (via a helper)" and names the helper. That's often a page object checking the setup it just did, while the test's own check is a count or a boolean mustfail can't see. mustfail tells helpers apart by name only.
 - **A changed value that breaks a click proves nothing.** A test that finds a row by the value mustfail changed stops on the click before any assertion runs. It doesn't get "strong", but its reason says the wrong value stopped it.
 - **Unproven also covers tests that only need the app's own configuration.** When the blackout breaks a test in setup, the next fault that breaks it is often an emptied schema or menu list (`/init`, content-type definitions). The grade stays unproven, and the reason says so when most tests in the run read that call. If you run one feature's folder, most of its tests read that feature's own list too, so treat the wording as a hint.
@@ -298,8 +403,11 @@ How it is built and why: [docs/architecture.md](https://github.com/ashwink-tech/
 npm test            # unit tests (node:test, no dependencies)
 npm run test:e2e    # runs mustfail on examples/tasks, tasks-esm, cart and cart-odd and compares every grade with test/expected/
 node test/e2e-paid.js      # the @survives-outage tag with and without a plan, on examples/rates
+node test/e2e-shop.js      # settings checkboxes, long lists and saves that answer 200, on examples/shop
 node test/e2e-api.js       # API tests with --experimental api-tests, on examples/api
+node test/e2e-mocks.js     # mocks that differ from the real API
 node test/e2e-pr.js        # --changed, save and --fail-on weaker, in a throwaway git repository (--esm: as ES modules)
+node test/e2e-prove.js     # prove, with a fixed and an unfixed copy of the cart app (--esm: as ES modules)
 node test/e2e.js --update        # rewrite the snapshots after an intended change (review the diff)
 node test/matrix.js 1.50.1 1.65.1  # the tasks example against other @playwright/test versions
 ```
