@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Tests that check what the page sent are graded.** `expect(request.postDataJSON()).toEqual({ title })` came out "request
+  check": a real check, but nothing showed what it was worth. Such a test now gets one more run, in which its assertions are
+  handed wrong values in place of the sent ones. It is strong when one fails, and weak when it stays green because any value
+  will do. The request itself is never changed: it reaches the server as the page made it. A test that was "request check"
+  can come out weak, so a run with `--fail-on weak` or `--fail-on weaker` may fail. The README says what mustfail can follow.
+- A text the page shows is no longer taken for a check of the request because the same text was sent. Such a test could
+  come out "request check" instead of decorative, weak or "no data check".
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail
