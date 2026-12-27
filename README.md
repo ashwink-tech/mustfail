@@ -198,7 +198,7 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on y
 
 ### Fix pull requests
 
-`npx mustfail upload --send-fixes` (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each decorative or weak test, so that mustfail cloud can show the change and open a pull request with it in your GitHub repository. It is off by default, because this is code: the lines it changes in your test files, and values your page showed, such as a name or a total. Do not turn it on where tests show real people's data.
+`npx mustfail upload --send-fixes` (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each decorative or weak test, so that mustfail cloud can show the change to people in your org there, and open a pull request with it when one who can push to your GitHub repository asks. It is off by default, because this is code: the lines it changes in your test files, the line below each line it adds, and values your page showed, such as a name or a total. Every upload with it sends them, from any branch; mustfail cloud keeps only those of your default branch, so add it to that upload only. Do not turn it on where tests show real people's data.
 
 Only files that git has exactly as they are on disk are sent. Fixes that need your judgment are left out, as in `mustfail fix`.
 
