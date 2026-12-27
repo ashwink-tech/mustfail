@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Found by running public suites of a second API. All of it is for `--experimental api-tests`.
+
+- **A fault could miss its call, and the grade depended on the letters of a generated id.** mustfail knows a call by its URL
+  without the ids, and knew an id by its form. A slug of random letters (`/articles/my-post-kfwqzhtb`) often has no such form,
+  so the call had another name in every run. An id is now known by having been in an earlier answer or request.
+- **A test of a refusal is strong when it creates something first.** "Updating somebody else's article answers 403" came out
+  "no data check", because the calls before the refusal were judged instead.
+- **A test that deletes a record and looks for it in a list is strong.** Only a second read of the record itself counted.
+- **A test that expects an empty list is strong.** It was told that nothing checks the values that come back.
+- A delete on the last line of a test is taken for cleanup. Tests came out "weak" for not checking it.
+- A list of plain texts (`tags: ["a", "b"]`) stayed right when one of them was a word every path starts with, such as "api".
+- A "no data check" says which ids were left right, because a check on those does not show.
+
 ## 0.1.0-alpha.55 (a run uploaded twice is one run)
 
 - **A run uploaded twice is one run on the dashboard.** When `mustfail upload` timed out and CI tried it again, mustfail
