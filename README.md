@@ -312,21 +312,27 @@ npx mustfail run --experimental api-tests
 
 This grades tests that call your API with Playwright's `request` and open no browser. Without it they come out not measurable.
 
-mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing. When a test deletes a record and reads it again, one run answers the delete as usual but deletes nothing.
+mustfail makes every value in a response wrong (texts, numbers, true and false) and sees whether an assertion objects. It also empties the longest list, fails one of the test's own writes, and runs once with every call failing. Some tests get a run more:
+
+- It deletes something and reads anything afterwards: the delete is answered as usual but deletes nothing.
+- The API refuses one of its calls (401, 403, 404, 422): that call answers 500 instead.
+- An answer holds an empty list: a row appears in it.
 
 | Your test | Grade |
 | --- | --- |
 | checks a value that came back | strong |
 | checks only the status code of a call that returns data | no data check |
 | loops over the rows, checking only that each has a title | no data check: it also passes with wrong titles and with no rows |
-| expects a 401, 404 or 422 and checks for it | strong |
-| deletes a record, reads it again and checks that it is gone | strong |
+| expects a 401, 403, 404 or 422 and checks for it, also after creating what it needs | strong |
+| deletes a record, and checks that it is gone or no longer in the list | strong |
+| expects an empty list and checks for it | strong |
 | stays green when its own write fails | weak |
 
 What it leaves alone:
 
 - **Calls outside the test's body.** What `beforeEach`, fixtures and `afterEach` do stays real.
 - **Every id a write returns, and any value a later call takes from a response to name a record**, so cleanup never deletes somebody else's. mustfail knows an id by its name (`id`, `orderId`, `order_id`, `orderid`), and another field by seeing its value in a later path, or in the query or body of a delete. A wrong id, order number, code or reference is one nobody has. Links, tokens, dates and page counts stay too.
+- **A delete after the test's last assertion.** That is the test tidying up, and a note on the test says so.
 - **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
 
 A test that reads a record, changes one field and sends the whole record back will send the wrong values. A record deleted by a number mustfail cannot tell is a name (a field called `position`, used only in `afterAll`) can still be the wrong one, and a test whose own delete is held back leaves its record behind. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.

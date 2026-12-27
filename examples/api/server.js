@@ -8,6 +8,10 @@ let nextOrder = 21;
 // Invoices have a number and no id. Numbers 21 to 27 are free, so a new number + 7 is somebody else's.
 const invoices = new Set(Array.from({ length: 90 }, (_, i) => i + 1).filter(n => n <= 20 || n >= 28));
 const firstInvoices = [...invoices], customers = new Map();
+// Notes go by a slug of random letters: nothing in it says that it is an id. One tag is called "api", as the first part
+// of every path is.
+const letters = () => Array.from({ length: 11 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
+const notes = [{ slug: 'first-note', text: 'Bring cake', tag: 'api' }], slugs = new Set(); // every slug ever given out
 let strays = 0; // deletes by a wrong id: what a test's cleanup would do if a fault changed the id of the task it made
 
 // The newest first, each with a button that deletes it by its number.
@@ -22,7 +26,7 @@ http.createServer((req, res) => {
   req.on('data', d => { text += d; }).on('end', () => {
     const { pathname } = new URL(req.url, 'http://localhost'), id = Number((/^\/api\/tasks\/(-?\w+)$/.exec(pathname) || [])[1]);
     const at = tasks.findIndex(t => t.id === id);
-    if (pathname === '/api/stats') return send(200, { titles: tasks.map(t => t.title), strays, firstOrders: orders.filter(o => o.orderid <= 20).length, lostInvoices: firstInvoices.filter(n => !invoices.has(n)) });
+    if (pathname === '/api/stats') return send(200, { titles: tasks.map(t => t.title), strays, firstOrders: orders.filter(o => o.orderid <= 20).length, lostInvoices: firstInvoices.filter(n => !invoices.has(n)), firstNote: notes.some(n => n.slug === 'first-note') });
     if (pathname === '/api/tasks' && req.method === 'GET') return send(200, { tasks, total: tasks.length, page: 1, hasMore: false });
     if (pathname === '/api/tasks' && req.method === 'POST') {
       const { title, points = 1 } = JSON.parse(text || '{}');
@@ -48,6 +52,22 @@ http.createServer((req, res) => {
       if (i < 0) { if (req.method === 'DELETE' && !pathname.endsWith('/undefined')) strays++; return send(404, { error: 'no such order' }); }
       if (req.method === 'DELETE') { orders.splice(i, 1); return send(204); }
       return send(200, orders[i]);
+    }
+    if (pathname === '/api/tags') return send(200, { tags: [...new Set(notes.map(n => n.tag))] });
+    if (pathname === '/api/notes' && req.method === 'GET') return send(200, { notes });
+    if (pathname === '/api/notes' && req.method === 'POST') {
+      const { text: note, tag = 'home' } = JSON.parse(text);
+      notes.push({ slug: `note-${letters()}7`, text: note, tag });
+      slugs.add(notes[notes.length - 1].slug);
+      return send(201, notes[notes.length - 1]);
+    }
+    if (pathname.startsWith('/api/notes/')) {
+      const [slug, comments] = pathname.split('/').slice(3), i = notes.findIndex(n => n.slug === slug);
+      if (i < 0) { if (req.method === 'DELETE' && slug !== 'undefined' && !slugs.has(slug)) strays++; return send(404, { error: 'no such note' }); }
+      if (comments) return send(200, { comments: [] });
+      if (req.method === 'PUT') return send(401, { error: 'sign in first' });
+      if (req.method === 'DELETE') { notes.splice(i, 1); return send(204); }
+      return send(200, notes[i]);
     }
     if (pathname === '/api/invoices' && req.method === 'GET') return send(200, [...invoices].reverse().map(number => ({ number, customer: customers.get(number) || 'Somebody else' })));
     if (pathname === '/api/invoices' && req.method === 'POST') {

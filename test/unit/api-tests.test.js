@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 process.env.MUSTFAIL_API = '1'; // read when the module loads
-const { patchRequest, setHandler, apiRecorder, apiFaulter, _internal: { changeData, longestList, emptyList, describe } } = require('../../lib/api-calls');
+const { patchRequest, setHandler, apiRecorder, apiFaulter, _internal: { changeData, longestList, emptyList, emptyAt, fillList, describe } } = require('../../lib/api-calls');
 const { planApiTest } = require('../../lib/api-plan');
 const { grade } = require('../../lib/grade');
 const { buildPlan } = require('../../lib/plan');
@@ -132,7 +132,7 @@ test('buildPlan: an API test gets its own plan beside browser tests, and a seria
 
 const ASSERT = { error: 'Error: expect(received).toBe(expected)', errorKind: 'assertion' }, THROW = { error: "TypeError: Cannot read properties of undefined (reading 'id')", errorKind: 'action' };
 const down = { op: 'blackout', api: true }, data = { op: 'change-data', api: true, endpoint: `GET ${API}/tasks` }, empty = { op: 'empty-list', api: true, endpoint: `GET ${API}/tasks`, path: ['tasks'] }, save = { op: 'fail-write', api: true, endpoint: `POST ${API}/tasks`, persisting: true };
-const kept = { op: 'skip-delete', api: true, endpoint: `DELETE ${API}/tasks/:id`, answer: { status: 204, statusText: 'No Content', type: '', body: '' } };
+const kept = { op: 'skip-delete', api: true, again: true, endpoint: `DELETE ${API}/tasks/:id`, answer: { status: 204, statusText: 'No Content', type: '', body: '' } };
 const red = (f, how = ASSERT) => faultRow(KEY, f, how), green = f => faultRow(KEY, f, { status: 'passed' });
 const graded = (rows, extra = {}) => grade({ excluded: {}, tests: {}, info: { [KEY]: { title: 't', file: 'a.spec.ts', line: 1, project: 'chromium', api: true, expects: ['toBe'], visibilityOnly: false, sleeps: 0, ...extra } } }, { rootDir: '', rows }).results[0];
 
@@ -262,4 +262,70 @@ test('a wrong order number, code or reference is one nobody has, seen in a delet
 test('a number far down a long list is still kept when a delete names it', async () => {
   const rows = Array.from({ length: 3000 }, (_, i) => ({ position: 5000 + i, title: `t${i}` }));
   assert.equal((await changedAfter(rows, call('DELETE', '/orders/7900')))[2900].position, 7900);
+});
+
+const planned = (rec, extra) => planApiTest([{ ...extra, traffic: { endpoints: rec.endpoints() } }]);
+const fault = (rec, op) => planned(rec).faults.find(f => f.op === op);
+test('a call is known by the ids seen before it, whatever they look like', async () => {
+  const run = async (handle, slug) => {
+    await handle(call('POST', '/notes', '{"text":"a"}'), async () => answer({ slug, text: 'a' }, { status: 201, url: `${API}/notes` }));
+    return handle(call('PUT', `/notes/${slug}`), async () => answer({ error: 'no' }, { status: 401, url: `${API}/notes/${slug}` }));
+  };
+  const rec = apiRecorder(always);
+  await run(rec.handle, 'note-qwertyuiopa');
+  assert.deepEqual(rec.endpoints().map(e => e.key), [`POST ${API}/notes`, `PUT ${API}/notes/:id`]);
+  const faulty = apiFaulter(fault(rec, 'break-refusal'), always);
+  assert.equal((await run(faulty.handle, 'note-lkjhgfdsazx')).status(), 500, 'another slug, the same call');
+  assert.equal(faulty.stats.applied, 1);
+});
+test('only the refused call breaks, and one the API accepts is left alone', async () => {
+  const f = apiFaulter({ op: 'break-refusal', api: true, endpoint: `POST ${API}/notes`, status: 422 }, always);
+  assert.equal((await f.handle(call('POST', '/notes'), async () => answer({ id: 1 }, { status: 201 }))).status(), 201);
+  assert.equal((await f.handle(call('POST', '/notes'), async () => answer({ error: 'taken' }, { status: 422 }))).status(), 500);
+  assert.equal(f.stats.applied, 1);
+});
+test('a delete is held back when the test reads anything after it, and only the same record says it does not check', async () => {
+  const deleteThen = async (path, res) => {
+    const rec = apiRecorder(always);
+    await rec.handle(call('DELETE', '/notes/5'), async () => ({ ...answer('', { status: 204, url: `${API}/notes/5` }), statusText: () => 'No Content' }));
+    await rec.handle(call('GET', path), async () => res);
+    return fault(rec, 'skip-delete');
+  };
+  assert.equal((await deleteThen('/notes', answer({ notes: [{ id: 6 }] }, { url: `${API}/notes` }))).again, undefined);
+  assert.equal((await deleteThen('/notes/5', answer('', { status: 404, url: `${API}/notes/5` }))).again, true);
+  const other = graded([red(down), green(data), green({ ...kept, again: undefined })]);
+  assert.equal(other.grade, 'no data check', other.reason);
+});
+test('a delete after the last assertion is cleanup; one that a run made earlier is not', () => {
+  const post = e('POST', '/notes', { status: 201, last: 1, at: 100 }), del = at => e('DELETE', '/notes/:id', { status: 204, last: 2, at, values: 0 });
+  const rowOf = (at, expects) => ({ expects, traffic: { endpoints: [post, del(at)] } });
+  const check = [{ kind: 'expect', matcher: 'toBe', began: 110, ms: 5.4 }];
+  const tidy = planApiTest([rowOf(115, check), rowOf(120, check)]);
+  assert.deepEqual([tidy.info.tidying, tidy.faults.find(f => f.op === 'fail-write').endpoint], [[del(0).key], post.key]);
+  for (const rows of [[rowOf(115, check), rowOf(112, check)], [rowOf(115, [])], [rowOf(115, [{ kind: 'expect', matcher: 'toBe', ms: 1 }])]]) {
+    const p = planApiTest(rows);
+    assert.deepEqual([p.info.tidying, p.faults.find(f => f.op === 'fail-write').endpoint], [undefined, del(0).key]);
+  }
+  assert.ok(graded([red(down), green(data)], { tidying: [del(0).key] }).notes.some(n => /DELETE \/notes\/:id comes after its last assertion/.test(n)));
+});
+test('an empty list gets a row, wherever it is in the answer', () => {
+  assert.deepEqual([emptyAt([]), emptyAt({ comments: [] }), emptyAt({ note: { tags: [] } }), emptyAt({ notes: [{ tags: [] }] }), emptyAt({ a: 1 }), emptyAt(null)], [[], ['comments'], ['note', 'tags'], null, null, null]);
+  const { json, changed } = fillList({ note: { tags: [] } }, ['note', 'tags']);
+  assert.deepEqual([changed, json.note.tags.length, typeof json.note.tags[0].id], [1, 1, 'number'], 'toEqual() takes [undefined] for []');
+  assert.equal(fillList({ tags: ['a'] }, ['tags']).changed, 0);
+});
+test('a word of the route is not taken for a name', async () => {
+  const rec = apiRecorder(always), u = p => ({ method: p[0], url: `${API}${p[1]}`, body: null });
+  await rec.handle(u(['GET', '/api/tags']), async () => answer({ tags: ['api', 'v2', 'home'] }, { url: `${API}/api/tags` }));
+  await rec.handle(u(['DELETE', '/api/v2/notes/x']), async () => answer('', { status: 204, url: `${API}/api/v2/notes/x` }));
+  assert.deepEqual(rec.endpoints()[0].keep, []);
+});
+test('grading: a refusal, an empty list and a delete seen in a list', () => {
+  const refusal = { op: 'break-refusal', api: true, endpoint: `PUT ${API}/notes/:id`, status: 401 }, filled = { op: 'fill-list', api: true, endpoint: `GET ${API}/notes/:id/comments`, path: ['comments'] };
+  assert.match(graded([red(down), green(data), green(save), red(refusal)]).reason, /refuses the call \(401\): it failed when PUT \/notes\/:id returned 500 instead/);
+  assert.match(graded([red(down), green(data), red(filled)]).reason, /a row appeared in the empty `comments` of GET \/notes\/:id\/comments/);
+  const unseen = graded([red(down), green({ ...filled, only: true })]);
+  assert.deepEqual([unseen.grade, /a row appeared/.test(unseen.reason)], ['no data check', true]);
+  assert.equal(graded([red(down), green(filled)]).grade, 'unproven', 'a list among other values says nothing when nobody noticed');
+  assert.ok(graded([red(down), green({ ...data, idsKept: true })]).notes.some(n => /ids in GET \/tasks stayed right/.test(n)));
 });
