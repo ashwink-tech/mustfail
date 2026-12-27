@@ -89,9 +89,17 @@ mustfail('weakened helper, through a link', ['run', '--yes', '--changed', '--fai
 assert.deepEqual(Object.keys(graded()), ['total is right']);
 console.log('ok   a weakened helper fails its spec, and only that one runs');
 
+// Another expected value that the app also meets. The test still catches a wrong total and stays strong: only the warning tells.
+assert.match(summary(), /❌ 1 test got weaker[\s\S]*total is right/);
+write(`tests/helpers/total.${ext}`, HELPER(true).replace("'42.00'", '/^42/'));
+out = mustfail('changed expected value', ['run', '--yes', '--changed', '--fail-on', 'weaker'], 0);
+assert.deepEqual(graded(), { 'total is right': 'strong' });
+assert.match(out, /Warning: this branch changed the expected value of 1 assertion\.[^\n]*\n  helpers\/total\.m?ts:2  total is right\n      - expect\(page\.locator\('#total'\)\)\.toHaveText\('42\.00'\)\n      \+ [^\n]*\/\^42\/\)\n/);
+assert.match(summary(), /✅ no test got weaker · ⚠️ 1 expected value changed[\s\S]*helpers\/total/);
+console.log('ok   a changed expected value in a helper is a warning, and the run passes');
+
 write(`tests/helpers/total.${ext}`, HELPER(true));
 write(`tests/new caf\u00e9.spec.${ext}`, fs.readFileSync(path.join(dir, `tests/page.spec.${ext}`), 'utf8').replace('page loads', 'new page loads'));
-assert.match(summary(), /❌ 1 test got weaker[\s\S]*total is right/);
 mustfail('new spec', ['run', '--yes', '--changed=main', '--fail-on', 'weaker'], 0);
 assert.deepEqual(graded(), { 'new page loads': 'decorative' }, 'a new spec file git does not track yet is graded');
 mustfail('save after a partial run', ['save'], 0);
