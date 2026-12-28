@@ -30,7 +30,7 @@ test('bad arguments stop with exit code 2 and say why', () => {
     [['run', '--fail-on', ''], /--fail-on needs a value/],
     [['run', '--fail-on', ' , '], /--fail-on needs a value/],
     [['run', '--out', ''], /--out needs a value/],
-    [['run', '--dry-run'], /--dry-run is not an option of `mustfail run`: it belongs to `mustfail fix`/],
+    [['run', '--dry-run'], /--dry-run is not an option of `mustfail run`: it belongs to `mustfail fix` and `mustfail upload`/],
     [['run', '--project', 'chromium'], /mustfail run -- --project=/],
     [['save', '--fail-on', 'weak'], /--fail-on is not an option of `mustfail save`/],
     [['prove'], /needs --before <url>/],

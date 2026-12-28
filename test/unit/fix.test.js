@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
-const { fixAll, _internal: { testBodyEnd } } = require('../../lib/fix');
+const { fixAll, stampEdits, _internal: { testBodyEnd } } = require('../../lib/fix');
+const { suggest } = require('../../lib/suggest');
 
 const suite = files => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-fix-'));
@@ -124,4 +125,82 @@ test('fixAll: quotes, braces and slashes in regular expressions, and an arrow in
     const src = `test('a => { b', async ({ page }) => {\n  ${line}\n});\ntest('c', async () => {\n  x('it');\n});\n`;
     assert.equal(addTo(src).out, src.replace(`${line}\n`, `${line}\n  ${CHECK}\n`), line);
   }
+});
+
+// Tests as alike as real ones: each checks its heading with the very same line.
+const alike = (...names) => `import { test, expect } from '@playwright/test';\n${names.map(n => `test('${n}', async ({ page }) => {\n  await page.goto('/${n}');\n  await expect(page.locator('h1')).toBeVisible();\n});\n`).join('')}`;
+// The fixes a run suggests for the test `name`: its heading's text, and a check at its end.
+const suggested = (dir, name, since) => {
+  const line = fs.readFileSync(path.join(dir, 'a.spec.ts'), 'utf8').split(/\r?\n/).findIndex(l => l.startsWith(`test('${name}'`)) + 1;
+  const r = { key: name, title: name, file: 'a.spec.ts', line, grade: 'decorative' };
+  const at = (value, more) => ({ value, endpoint: 'GET http://app.test/api/x', path: ['x'], to: 'toHaveText', ...more });
+  const fixes = { upgrades: [at(`Text of ${name}`, { at: `a.spec.ts:${line + 2}`, from: 'toBeVisible', loc: "locator('h1')" })], shown: [at(`Total of ${name}`, { loc: "locator('#total')" })] };
+  suggest({ results: [r] }, { info: { [name]: { fixes, expects: ['toBeVisible'] } }, tests: {} }, dir, since);
+  assert.deepEqual(r.suggestions.map(s => s.kind), ['check-value', 'add-check']);
+  return r;
+};
+const source = dir => fs.readFileSync(path.join(dir, 'a.spec.ts'), 'utf8');
+// Which test each check ended up in.
+const landed = src => { let t; const out = []; for (const l of src.split(/\r?\n/)) { t = (/^test\('(.*?)'/.exec(l) || [])[1] || t; const m = /'(?:Text|Total) of (.*)'/.exec(l); if (m) out.push(`${m[1]} in ${t}`); } return out; };
+
+test('fixAll: a test added above since the run never gets another test\'s fixes', () => {
+  const dir = suite({ 'a.spec.ts': alike('cart', 'login') });
+  const results = [suggested(dir, 'cart'), suggested(dir, 'login')];
+  const now = alike('new', 'cart', 'login');
+  fs.writeFileSync(path.join(dir, 'a.spec.ts'), now);
+  const r = fixAll(results, dir);
+  assert.deepEqual(landed(source(dir)), []);
+  assert.equal(source(dir), now);
+  assert.equal(r.applied.length, 0);
+  for (const s of r.skipped) assert.match(s.reason, /a\.spec\.ts.* changed since the run.*run mustfail again/);
+});
+
+test('fixAll: with the file as the run saw it, every fix is applied, however alike the tests are', () => {
+  const dir = suite({ 'a.spec.ts': alike('cart', 'login') });
+  const results = [suggested(dir, 'cart'), suggested(dir, 'login')];
+  // The same file with Windows line endings, as another checkout can have it.
+  for (const src of [alike('cart', 'login'), alike('cart', 'login').replace(/\n/g, '\r\n')]) {
+    fs.writeFileSync(path.join(dir, 'a.spec.ts'), src);
+    assert.equal(fixAll(results, dir).applied.length, 4);
+    assert.deepEqual(landed(source(dir)), ['cart in cart', 'cart in cart', 'login in login', 'login in login']);
+  }
+});
+
+test('fixAll: in a file that changed elsewhere, what is still in its place and like no other line is applied', () => {
+  const dir = suite({ 'a.spec.ts': alike('cart', 'login') });
+  const results = [suggested(dir, 'cart')];
+  fs.appendFileSync(path.join(dir, 'a.spec.ts'), alike('new').split('\n').slice(1).join('\n'));
+  const r = fixAll(results, dir);
+  assert.deepEqual(r.applied.map(a => a.kind), ['add-check'], 'its test starts where it did; its heading line is one of three');
+  assert.deepEqual(landed(source(dir)), ['cart in cart']);
+});
+
+test('fixAll: two tests that start with the same line are told apart only in an unchanged file', () => {
+  const src = "test(title, async ({ page }) => {\n  a();\n});\ntest(title, async ({ page }) => {\n  b();\n});\n";
+  const dir = suite({ 'a.spec.ts': src });
+  const edit = { op: 'insert-end-of-test', file: 'a.spec.ts', line: 4, text: 'c();' };
+  const r = { key: 'k', title: 'two', file: 'a.spec.ts', line: 4, suggestions: [{ kind: 'add-check', why: 'w', edits: [edit] }] };
+  stampEdits([r], dir);
+  fs.writeFileSync(path.join(dir, 'a.spec.ts'), `${src}// more\n`);
+  assert.equal(fixAll([r], dir).applied.length, 0);
+  fs.writeFileSync(path.join(dir, 'a.spec.ts'), src);
+  assert.equal(fixAll([r], dir).applied.length, 1);
+  assert.equal(source(dir), src.replace('  b();\n', '  b();\n  c();\n'));
+});
+
+test('fixAll: a report from before edits said which file they were made from', () => {
+  const old = (title, line) => [{ title, file: 'a.spec.ts', suggestions: [{ kind: 'add-check', why: 'w', edits: [{ op: 'insert-end-of-test', file: 'a.spec.ts', line, text: 'c();' }] }] }];
+  const dir = suite({ 'a.spec.ts': alike('cart', 'login') });
+  assert.equal(fixAll(old('login', 2), dir).applied.length, 0, 'the test on that line has another title');
+  assert.equal(fixAll(old('login', 6), dir).applied.length, 1);
+});
+
+test('fixAll: a file edited while mustfail ran gets no fix, since its lines may not be the ones that ran', () => {
+  const dir = suite({ 'a.spec.ts': alike('cart') });
+  const r = suggested(dir, 'cart', Date.now() - 60_000);
+  assert.ok(r.suggestions.every(s => !s.edits && s.code), 'still shown in the report');
+  const { applied, skipped } = fixAll([r], dir);
+  assert.equal(applied.length, 0);
+  for (const s of skipped) assert.match(s.reason, /changed while mustfail ran/);
+  assert.ok(suggested(dir, 'cart', Date.now() + 60_000).suggestions.every(s => s.edits));
 });

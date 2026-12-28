@@ -4,7 +4,9 @@
 
 - **`mustfail upload --send-fixes`** (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each
   decorative or weak test, so mustfail cloud can open a pull request with them. Off by default: suggested fix code still
-  stays on the machine that ran the tests unless you ask for this.
+  stays on the machine that ran the tests unless you ask for this. The code can hold values your pages show and lines of
+  your test files, so look at it first: `npx mustfail upload --send-fixes --dry-run` prints all of it and sends nothing.
+  It is sent over `https://` only (or to your own machine), and never from a pull request build.
 
 ## 0.1.0-alpha.56 (more tests graded, and `mustfail prove`)
 
@@ -39,6 +41,15 @@ Grading:
   when the page's list lacks the record before the call and holds it after. A test that stays green when that call fails
   is "weak" now. mustfail also stops before the fault runs when such a save goes to an address that is not local.
 - A row that only moved down a list is no longer taken for one the test created.
+
+Fixed:
+
+- **`mustfail fix` could put a check in the wrong test.** It found a test by its line number, so when a test was added or
+  removed higher up in the file after the run, the check meant for one test was added to another, and reported as applied.
+  A rewritten line could go wrong the same way when several tests have the same assertion. Now each fix knows which version
+  of the file it was made for. In a file that changed since, a fix is applied only when its line is still in its place and
+  no other line is like it; the rest are listed, and running mustfail again brings them back. A file you save while mustfail
+  is running gets no automatic fixes from that run.
 
 New, and no grade changes because of these:
 

@@ -55,7 +55,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `report.js`, `summary.js`, `saved.js` | The report; the GitHub Actions summary page; the saved grades file |
 | | `repo.js`, `changed.js`, `edited.js`, `authors.js` | What git says: the repository, changed files, edited tests, who last changed a test |
 | | `expected.js` | Which assertions a branch gave another expected value, from the source before and after |
-| | `paid.js`, `upload.js`, `send-fixes.js` | The two requests mustfail makes itself: what the user's plan includes, and sending grades, with the fixes when asked to |
+| | `paid.js`, `upload.js`, `send-fixes.js` | The two requests mustfail makes itself: what the user's plan includes, and sending grades, with the fixes when asked to (shown first, over https, not from a pull request build) |
 | worker | `register.js`, `register-esm.mjs`, `esm-hooks.mjs`, `hook-scope.js` | Give the user's files mustfail's `@playwright/test` |
 | | `shim.js`, `shim.mjs`, `fixture.js`, `expect-wrap.js` | Record traffic and assertions; apply faults |
 | | `api-calls.js` | The same for calls made with Playwright's `request` |

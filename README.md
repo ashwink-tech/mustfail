@@ -68,8 +68,8 @@ UNPROVEN: Notices an outage; nothing more could be tested
         + await expect(page.getByRole('listitem').first()).toContainText('Beans');
 ```
 
-Paste the change, or let `npx mustfail fix` apply the ones that need no judgment (it rewrites a line only if
-it still reads as it did during the run, and lists the rest for you), then run mustfail again to see
+Paste the change, or let `npx mustfail fix` apply the ones that need no judgment (it changes a test only while
+it can tell it is the one that ran: after you edit the file, run mustfail again first; it lists the rest for you), then run mustfail again to see
 whether the test is now strong. Suggestions never change a grade.
 They name an element only when it has a test id or an id. The "check the save" snippet uses `page`, so
 change it to your page object's page where needed. `examples/cart-fixed` is the cart example with every
@@ -233,7 +233,11 @@ A full run takes 3 to 4 times your suite's runtime, so run it on a schedule on y
 
 ### Fix pull requests
 
-`npx mustfail upload --send-fixes` (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each decorative or weak test, so that mustfail cloud can show the change to people in your org there, and open a pull request with it when one who can push to your GitHub repository asks. It is off by default, because this is code: the lines it changes in your test files, the line below each line it adds, and values your page showed, such as a name or a total. Every upload with it sends them, from any branch; mustfail cloud keeps only those of your default branch, so add it to that upload only. Do not turn it on where tests show real people's data.
+`npx mustfail upload --send-fixes` (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each decorative or weak test, so that mustfail cloud can show the change to people in your org there, and open a pull request with it when one who can push to your GitHub repository asks. It is off by default, because this is code: the lines it changes in your test files, the line below each line it adds, and values your page showed, such as a name or a total. mustfail cloud keeps only those of your default branch, so add it to that upload only. A pull request build sends none.
+
+**Look at the code before you turn it on.** After a run, `npx mustfail upload --send-fixes --dry-run` prints every line that would be sent, and sends nothing. Do not turn it on where a page shows real people's data or a secret, such as an API key, or where a test file has a password written in it: mustfail leaves out values that look random, but it can't tell every secret from other text. On your machine, an upload also prints the code before it sends it. In CI it prints only the names of the files, because others may be able to read the log.
+
+The code goes only to an `https://` address, or to a server on your own machine.
 
 Only files that git has exactly as they are on disk are sent. Fixes that need your judgment are left out, as in `mustfail fix`.
 

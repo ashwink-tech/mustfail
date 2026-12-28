@@ -89,3 +89,81 @@ test('upload: fix code leaves the machine only with --send-fixes or MUSTFAIL_SEN
   for (const body of sent.slice(2)) assert.deepEqual(JSON.parse(body).report.results.map(x => !!x.fix), [true, true, false, false]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// An upload that asks for the fixes: what it sent, what it logged, and in which order.
+async function sendFrom(dir, env = {}, more = {}) {
+  const log = [], sent = [];
+  const fetchImpl = async (url, init) => { log.push('<sent>'); sent.push({ url, init, body: JSON.parse(init.body) }); return Response.json({ run: 1 }, { status: 201 }); };
+  let out, error;
+  try {
+    out = await upload({ report: { meta: { root: 'web/tests' }, results: RESULTS }, server: 'https://cloud.test', key: 'k', sendFixes: true, env: { MUSTFAIL_PROJECT: 'shop', ...env }, cwd: dir, fetchImpl, log: l => log.push(l), ...more });
+  } catch (e) { error = e.message; }
+  return { out, error, sent, log: log.join('\n'), fixes: sent.length ? sent[0].body.report.results.filter(r => r.fix).length : 0 };
+}
+
+test('upload: every line of code is shown before it is sent, and in CI only the files, since a log can be public', async () => {
+  const dir = repo();
+  const { log, sent } = await sendFrom(dir);
+  const shown = log.slice(0, log.indexOf('<sent>'));
+  for (const r of sent[0].body.report.results) for (const f of r.fix?.files || []) for (const e of f.edits) {
+    assert.ok(shown.includes(`${f.path}:${e.line}`), shown);
+    for (const l of [e.before, ...e.text.split('\n')]) assert.ok(shown.includes(l), `${l} was sent and not shown`);
+  }
+  // Azure Pipelines and TeamCity do not set CI.
+  for (const env of [{ GITHUB_ACTIONS: 'true' }, { CI: '1' }, { TF_BUILD: 'True' }, { TEAMCITY_VERSION: '2025.1' }]) {
+    const ci = await sendFrom(dir, env);
+    assert.equal(ci.fixes, 2);
+    assert.match(ci.log, /web\/tests\/a\.spec\.ts/);
+    assert.match(ci.log, /upload --send-fixes --dry-run/);
+    assert.ok(!/Asha|42\.00|toBeVisible/.test(ci.log), ci.log);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('upload --dry-run: shows the code, in CI too, needs no server or key, and sends nothing', async () => {
+  const dir = repo();
+  for (const env of [{}, { GITHUB_ACTIONS: 'true' }]) {
+    const r = await sendFrom(dir, env, { dryRun: true, server: undefined, key: undefined });
+    assert.equal(r.error, undefined);
+    assert.equal(r.sent.length, 0);
+    assert.match(r.log, /toHaveText\('Asha'\)/);
+    assert.equal(r.out.fixes, 'Fixes: would send the code for 2 of 2 decorative or weak tests.');
+  }
+  const none = await sendFrom(dir, {}, { dryRun: true, sendFixes: false });
+  assert.equal(none.sent.length, 0);
+  assert.equal(none.log, '');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('upload: code goes over https only, or to this machine', async () => {
+  const dir = repo();
+  const to = (server, more) => sendFrom(dir, {}, { server, ...more });
+  for (const server of ['http://cloud.test', 'HTTP://10.0.0.5:3000', 'http://localhost.evil.test']) {
+    const r = await to(server);
+    assert.match(r.error, /--send-fixes.*https:\/\/.*Nothing was sent/, server);
+    assert.equal(r.sent.length, 0);
+    assert.match((await to(server, { dryRun: true })).error, /https:\/\//, 'a dry run says so too');
+    assert.equal((await to(server, { sendFixes: false })).sent.length, 1, 'grades alone go as before');
+  }
+  for (const server of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000', 'https://cloud.test']) assert.equal((await to(server)).fixes, 2, server);
+  // A redirect could pass the code on to another address, http:// included.
+  assert.equal((await to('https://cloud.test')).sent[0].init.redirect, 'error');
+  assert.notEqual((await to('https://cloud.test', { sendFixes: false })).sent[0].init.redirect, 'error');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('upload: a pull request build sends its grades and no code', async () => {
+  const dir = repo();
+  const builds = [{ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request_target' }, { GITHUB_ACTIONS: 'true', GITHUB_HEAD_REF: 'feature' },
+    { GITLAB_CI: 'true', CI_MERGE_REQUEST_IID: '7' }, { BITBUCKET_BUILD_NUMBER: '3', BITBUCKET_PR_ID: '7' }, { CIRCLECI: 'true', CIRCLE_PULL_REQUEST: 'https://github.com/a/b/pull/7' }, { JENKINS_URL: 'https://ci.test', CHANGE_ID: '7' }];
+  for (const env of builds) for (const how of [[env, {}], [{ ...env, MUSTFAIL_SEND_FIXES: '1' }, { sendFixes: false }]]) {
+    const r = await sendFrom(dir, ...how);
+    assert.equal(r.error, undefined);
+    assert.equal(r.sent.length, 1);
+    assert.equal(r.fixes, 0, JSON.stringify(env));
+    assert.match(r.out.fixes, /^Fixes: not sent.*pull request/);
+    assert.ok(!/Asha|toBeVisible/.test(r.log + r.sent[0].init.body));
+  }
+  assert.equal((await sendFrom(dir, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_HEAD_REF: '' })).fixes, 2);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
