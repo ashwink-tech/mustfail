@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`mustfail upload --send-fixes`** (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each
+  decorative or weak test, so mustfail cloud can open a pull request with them. Off by default: suggested fix code still
+  stays on the machine that ran the tests unless you ask for this. The code can hold values your pages show and lines of
+  your test files, so look at it first: `npx mustfail upload --send-fixes --dry-run` prints all of it and sends nothing.
+  It is sent over `https://` only (or to your own machine), and never from a pull request build.
+
 ## 0.1.0-alpha.56 (more tests graded, and `mustfail prove`)
 
 **A build that passed may fail after this update, with no change to your tests.** Grades can go up or down, for two reasons:
