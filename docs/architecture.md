@@ -49,6 +49,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `lost.js`, `confirm.js` | Which runs to retry or repeat, and how to merge them |
 | | `prove.js` | What a test's runs with and without the branch's change say about it |
 | | `compare.js`, `target.js`, `shared.js` | Changes since the last run; what counts as local; endpoints and response shapes |
+| | `corrections.js` | What the user says a call or a field is (`mustfail.config.json`), which goes before any guess in `shared.js` |
 | | `mocks.js` | Mocks that differ from what the real API sent in the same run |
 | | `colour.js` | Red and green, or plain text where a terminal cannot or should not show them |
 | core | `call-site.js`, `suggest.js`, `fix.js` | Read the user's test files; only `fix.js` writes them |
@@ -79,6 +80,7 @@ Set by the command for each phase:
 | `MUSTFAIL_EXPECT_MS`, `MUSTFAIL_ACTION_MS` | Assertion and action time limits in fault runs |
 | `MUSTFAIL_ROOT` | The folder of the user's config |
 | `MUSTFAIL_API` | `1` with `--experimental api-tests` |
+| `MUSTFAIL_CORRECTIONS` | What `mustfail.config.json` holds, as JSON |
 | `MUSTFAIL_BEFORE` | With `prove`: the address of the app without the change, in place of the config's baseURL |
 | `MUSTFAIL_PREFLIGHT` | Where the wrapper writes what the config says (baseURL, projects) |
 

@@ -12,6 +12,10 @@ const firstInvoices = [...invoices], customers = new Map();
 // of every path is.
 const letters = () => Array.from({ length: 11 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
 const notes = [{ slug: 'first-note', text: 'Bring cake', tag: 'api' }], slugs = new Set(); // every slug ever given out
+// What mustfail.config.json corrects. Seats are deleted by a field called `position`; 21 to 27 are free, as with invoices.
+// The page shows the seat of one customer, so nothing in the answer tells that 28 is taken.
+const seats = new Map(Array.from({ length: 90 }, (_, i) => [i + 1, 'Somebody else']).filter(([n]) => n <= 20 || n >= 28)), firstSeats = [...seats.keys()];
+const sessions = [];
 let strays = 0; // deletes by a wrong id: what a test's cleanup would do if a fault changed the id of the task it made
 
 // The newest first, each with a button that deletes it by its number.
@@ -20,13 +24,19 @@ const INVOICES = `<h1>Invoices</h1><ul></ul><script>fetch("/api/invoices").then(
   number.textContent=row.number;button.textContent="Delete";button.onclick=()=>fetch("/api/invoices?number="+row.number,{method:"DELETE"}).then(()=>li.remove());
   li.append(row.customer+" ",number,button);document.querySelector("ul").append(li)}})</script>`;
 
+const SEATS = INVOICES.replace('Invoices', 'Seats').replace('fetch("/api/invoices")', 'fetch("/api/seats"+location.search)').replaceAll('/api/invoices', '/api/seats').replaceAll('?number=', '?position=').replaceAll('row.number', 'row.position');
+const SEARCH = `<h1>Search</h1><ul></ul><script>fetch("/api/search",{method:"POST",body:JSON.stringify({text:"milk"})}).then(r=>r.json()).then(d=>{for(const t of d.found){
+  const li=document.createElement("li");li.textContent=t.title;document.querySelector("ul").append(li)}})</script>`;
+const TRAINING = `<h1>Training</h1><button>Book</button><p></p><script>document.querySelector("button").onclick=()=>{
+  fetch("/api/sessions",{method:"POST",body:"{}"}).catch(()=>{});document.querySelector("p").textContent="Thank you"}</script>`;
+
 http.createServer((req, res) => {
   const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body === undefined ? undefined : JSON.stringify(body)); };
   let text = '';
   req.on('data', d => { text += d; }).on('end', () => {
     const { pathname } = new URL(req.url, 'http://localhost'), id = Number((/^\/api\/tasks\/(-?\w+)$/.exec(pathname) || [])[1]);
     const at = tasks.findIndex(t => t.id === id);
-    if (pathname === '/api/stats') return send(200, { titles: tasks.map(t => t.title), strays, firstOrders: orders.filter(o => o.orderid <= 20).length, lostInvoices: firstInvoices.filter(n => !invoices.has(n)), firstNote: notes.some(n => n.slug === 'first-note') });
+    if (pathname === '/api/stats') return send(200, { titles: tasks.map(t => t.title), strays, firstOrders: orders.filter(o => o.orderid <= 20).length, lostInvoices: firstInvoices.filter(n => !invoices.has(n)), firstNote: notes.some(n => n.slug === 'first-note'), lostSeats: firstSeats.filter(n => !seats.has(n)) });
     if (pathname === '/api/tasks' && req.method === 'GET') return send(200, { tasks, total: tasks.length, page: 1, hasMore: false });
     if (pathname === '/api/tasks' && req.method === 'POST') {
       const { title, points = 1 } = JSON.parse(text || '{}');
@@ -77,6 +87,16 @@ http.createServer((req, res) => {
       return send(201, { number, customer });
     }
     if (pathname === '/api/invoices' && req.method === 'DELETE') return send(invoices.delete(Number(new URL(req.url, 'http://localhost').searchParams.get('number'))) ? 204 : 404);
+    if (pathname === '/api/seats' && req.method === 'GET') return send(200, [...seats].filter(([, customer]) => customer === new URL(req.url, 'http://localhost').searchParams.get('customer')).map(([position, customer]) => ({ position, customer })));
+    if (pathname === '/api/seats' && req.method === 'POST') {
+      let position = 1; while (seats.has(position)) position++;
+      seats.set(position, JSON.parse(text).customer);
+      return send(201, { position, customer: seats.get(position) });
+    }
+    if (pathname === '/api/seats' && req.method === 'DELETE') return send(seats.delete(Number(new URL(req.url, 'http://localhost').searchParams.get('position'))) ? 204 : 404);
+    if (pathname === '/api/search') return send(200, { found: tasks.filter(t => t.title.includes(JSON.parse(text).text)) });
+    if (pathname === '/api/sessions') { sessions.push(1); return send(201, { booked: true }); }
+    for (const [at, html] of [['/seats', SEATS], ['/search', SEARCH], ['/training', TRAINING]]) if (pathname === at) { res.setHeader('content-type', 'text/html'); return res.end(html); }
     if (pathname === '/invoices') { res.setHeader('content-type', 'text/html'); return res.end(INVOICES); }
     if (pathname === '/') { res.setHeader('content-type', 'text/html'); return res.end('<h1>Tasks</h1><ul></ul><script>fetch("/api/tasks").then(r=>r.json()).then(d=>{document.querySelector("ul").innerHTML=d.tasks.map(t=>"<li>"+t.title+"</li>").join("")})</script>'); }
     send(404, { error: 'not found' });

@@ -177,6 +177,38 @@ Exit codes:
 
 Ctrl-C or a CI timeout stops Playwright and its web server, and mustfail removes its temporary config.
 
+### When mustfail guesses wrong
+
+mustfail tells a save, a sign-in and an id by their names and shapes. Where your API is different, say so in `mustfail.config.json`, next to your Playwright config, and commit it:
+
+```json
+{
+  "calls": {
+    "POST /api/orders/search": "read",
+    "POST /api/orders/*/ship": "save",
+    "POST /api/sessions": "save",
+    "POST /api/enter": "login",
+    "GraphQL PriceQuote": "read"
+  },
+  "fields": {
+    "position": "id",
+    "gridid": "value"
+  }
+}
+```
+
+| Say | For | What changes |
+| --- | --- | --- |
+| `"save"` | a call that saves something | A test that stays green when it fails is "weak". mustfail stops before the fault runs when it goes to an address that is not local. |
+| `"read"` | a call that saves nothing, such as a search sent as a POST | Its data is changed like that of any other read, and it may go to an address that is not local. |
+| `"login"` | a call that signs in or out | It is never made to fail. |
+| `"id"` | a field your app opens or deletes a record by | A wrong value in it is one no record has, so no other record can be hit. |
+| `"value"` | a field mustfail takes for an id, a link or a token | Its value is changed and checked like any other. |
+
+A call is a method and a path, without the server's address, or `GraphQL` and the name of the operation. `*` stands for one part of the path and `**` for any number of them; a name copied from a report, such as `PUT /api/notes/:id`, works too. The first line that matches counts. mustfail stops with exit code 2 when it cannot read the file, and says when no test made one of the calls.
+
+`"read"` on a call that does save takes away a protection: fault runs would repeat it on a shared server without asking.
+
 ### Extras with a mustfail cloud plan
 
 Grading, reasons and fixes are free and need no account. Three extras come with a [mustfail cloud](https://mustfail.com) plan or trial. Set `MUSTFAIL_UPLOAD_KEY` to an upload key from its settings, in your shell or on the CI step that runs `mustfail run` (or pass `--key`):
@@ -345,7 +377,7 @@ What it leaves alone:
 - **A delete after the test's last assertion.** That is the test tidying up, and a note on the test says so.
 - **`request` in a test that opens a page.** There it is setup, and the test is graded on what the page shows.
 
-A test that reads a record, changes one field and sends the whole record back will send the wrong values. A record deleted by a number mustfail cannot tell is a name (a field called `position`, used only in `afterAll`) can still be the wrong one, and a test whose own delete is held back leaves its record behind. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
+A test that reads a record, changes one field and sends the whole record back will send the wrong values. A record deleted by a number mustfail cannot tell is a name (a field called `position`, used only in `afterAll`) can still be the wrong one, unless [you say so](#when-mustfail-guesses-wrong), and a test whose own delete is held back leaves its record behind. Use a local or disposable environment, as for any run. There are no fix suggestions for API tests yet.
 
 ## Requests the page sends
 
@@ -371,11 +403,11 @@ mustfail follows a body read with `postDataJSON()` or `postData()`: the whole of
 
 ## Limits today
 
-- **A page that deletes by a number mustfail cannot tell is a name can delete the wrong record.** Fault runs change numbers a test checks. Ids stay as they are, and a field called `number`, `code`, `reference` or `orderNo` gets a number no record has. A row the page deletes by a field called `position`, say, can still be another one. One more reason to use a disposable environment.
+- **A page that deletes by a number mustfail cannot tell is a name can delete the wrong record.** Fault runs change numbers a test checks. Ids stay as they are, and a field called `number`, `code`, `reference` or `orderNo` gets a number no record has. A row the page deletes by a field called `position`, say, can still be another one, unless you [say that it is an id](#when-mustfail-guesses-wrong). One more reason to use a disposable environment.
 
 - **No sharding.** mustfail refuses `--shard`: Playwright counts each repeat of a test as a test of its own, so a shard would get different tests in the baseline and in the fault runs. To split a run, give each job its own folder or `--project`, and its own `--out`.
 - **mustfail sees tests that get `test` from `@playwright/test`, directly or through your own fixtures or a shared fixtures package** (a workspace package or one installed from a registry). It can't reach a browser the test launches itself (`chromium.launch()`), or, unless you turn on [`--experimental api-tests`](#api-tests-experimental), tests that only call an API. If a package that imports `@playwright/test` misbehaves under mustfail, `MUSTFAIL_HOOK_PACKAGES=0` limits the hook to your own files. It grades those not measurable, and tells you when it saw no test at all.
-- **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. A create that answers 200 on a plain path (`POST /orders`) counts too when the baseline shows the page's list without the record before the call and with it after. When the page doesn't read its list again, mustfail still fails that call once, but a test that stays green then doesn't get "weak".
+- **mustfail recognises a save by its shape.** For GraphQL, that's a saving verb in the operation name. For REST, it's PUT, PATCH, DELETE, a saving verb in the path, or a POST the server answered with 201. A create that answers 200 on a plain path (`POST /orders`) counts too when the baseline shows the page's list without the record before the call and with it after. When the page doesn't read its list again, mustfail still fails that call once, but a test that stays green then doesn't get "weak", unless you [say that it saves](#when-mustfail-guesses-wrong).
 - **ES modules need Node 20.6 or newer.** mustfail redirects `require` calls through a `--require` hook, and `import` statements through a Node loader hook (`module.register`, or `module.registerHooks` from Node 26 on). A project with `"type": "module"` or an `.mjs`/`.mts` config needs the loader. So does a CommonJS project that uses a fixtures package written as ES modules: on older Node, that package's tests come out not measurable.
 - **Browser traffic only.** Data your app fetches on the server (Next.js SSR, server components) never reaches the browser, so tests that depend on it come out not measurable. So do API-only tests using `request`, unless you turn on [`--experimental api-tests`](#api-tests-experimental). A browser context the test opens itself (`browser.newContext()` to sign in a second user, in the test or in a fixture) is recorded and faulted like the one Playwright gives it; one from a browser the test launches itself is not.
 - **mustfail never changes a request your app sends.** It tests a check of one by what the assertion is given, and can't follow every way of writing it (see [Requests the page sends](#requests-the-page-sends)).

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **You can correct what mustfail guesses about your API**, in a file called `mustfail.config.json`: which calls save, only
+  read or sign in, and which fields name a record. A POST that only searches has its data changed instead of being failed
+  as a save, and a page that deletes by a field called `position` no longer gets the number of another record. Without the
+  file nothing changes.
 - **`mustfail upload --send-fixes`** (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each
   decorative or weak test, so mustfail cloud can open a pull request with them. Off by default: suggested fix code still
   stays on the machine that ran the tests unless you ask for this. The code can hold values your pages show and lines of
