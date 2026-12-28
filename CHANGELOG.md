@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.57 (send fixes to mustfail cloud, when you ask for it)
 
 - **`mustfail upload --send-fixes`** (or `MUSTFAIL_SEND_FIXES=1`) also sends the edits `mustfail fix` would make for each
   decorative or weak test, so mustfail cloud can open a pull request with them. Off by default: suggested fix code still
