@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.57 (send fixes to mustfail cloud, when you ask for it)
 
 - **You can correct what mustfail guesses about your API**, in a file called `mustfail.config.json`: which calls save, only
   read or sign in, and which fields name a record. A POST that only searches has its data changed instead of being failed
