@@ -44,6 +44,7 @@ Two kinds of process take part. The `mustfail` command plans, grades and reports
 | | `output.js` | The files in the output folder |
 | core, pure | `plan.js`, `evidence.js` | Which faults each test gets; what fix suggestions will need |
 | | `grade.js`, `grades.js`, `runs.js` | The grading rules; the names and order of grades; how one run ended |
+| | `sign-in.js` | Tests about signing in: when their sign-in call is made to fail, and what that run says |
 | | `api-plan.js`, `api-grade.js` | The same two jobs for tests that only call an API (`--experimental api-tests`) |
 | | `breaks.js` | Which pages threw an error when a call failed |
 | | `lost.js`, `confirm.js` | Which runs to retry or repeat, and how to merge them |
