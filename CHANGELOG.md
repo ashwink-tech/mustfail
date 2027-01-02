@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.58 (fair grades for login tests)
 
 - **Tests about signing in are graded on their sign-in.** mustfail never fails a sign-in call, since most tests sign in
   first. So a login test stayed green with "every" call failing and came out decorative, or not measurable. A test whose
   title or file name says it is about signing in or out now gets one more run, in which that call returns 500. A test
   that notices is strong, and one that passes anyway is decorative. A wrong-password test that accepts any error is weak:
-  it can't tell a refused sign-in from a server that is down. Login tests may move up a grade with this version.
+  it can't tell a refused sign-in from a server that is down.
+- Most login tests move up with this. But one that was "not measurable" can now come out weak or decorative, and a run
+  with that grade in `--fail-on` may then fail, with no change to your tests.
 - Any other decorative test that signs in itself now says that its sign-in call was let through.
 - **The advice about cleanup names fixtures and `afterEach` now, not `finally`.** When a test times out, Playwright closes
   the page and its `request` before `finally` runs, so cleanup there fails and the data stays.
