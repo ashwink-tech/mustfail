@@ -8,6 +8,9 @@
   that notices is strong, and one that passes anyway is decorative. A wrong-password test that accepts any error is weak:
   it can't tell a refused sign-in from a server that is down. Login tests may move up a grade with this version.
 - Any other decorative test that signs in itself now says that its sign-in call was let through.
+- **The advice about cleanup names fixtures and `afterEach` now, not `finally`.** When a test times out, Playwright closes
+  the page and its `request` before `finally` runs, so cleanup there fails and the data stays.
+- The README has a short demo of a test that stays green while the save fails.
 
 ## 0.1.0-alpha.57 (send fixes to mustfail cloud, when you ask for it)
 
