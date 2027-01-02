@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The advice about cleanup names fixtures and `afterEach` now, not `finally`.** When a test times out, Playwright closes
+  the page and its `request` before `finally` runs, so cleanup there fails and the data stays.
+- The README has a short demo of a test that stays green while the save fails.
+
 ## 0.1.0-alpha.57 (send fixes to mustfail cloud, when you ask for it)
 
 - **You can correct what mustfail guesses about your API**, in a file called `mustfail.config.json`: which calls save, only
